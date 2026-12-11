@@ -1,7 +1,10 @@
 //! TuxDrop2: a native front end for owly's AirDrop-compatible sending and
 //! receiving. Right-click in the file manager, or drop files on the window.
 
+mod lan;
+mod localsend;
 mod nearby;
+mod network;
 mod owly;
 mod radio;
 mod receive;
@@ -9,7 +12,7 @@ mod send;
 mod settings;
 mod tray;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -18,6 +21,7 @@ use gtk4::{gdk, gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+use crate::localsend::LocalSend;
 use crate::radio::Radio;
 use crate::settings::Settings;
 
@@ -28,10 +32,16 @@ pub struct Shell {
     pub app: adw::Application,
     pub radio: Radio,
     pub bin: PathBuf,
+    /// Whether there is an owly to run, and so AirDrop. LocalSend needs none.
+    pub airdrop: bool,
     /// False when the owly binary lacks `send --json`.
     pub send_json: bool,
     pub settings: RefCell<Settings>,
     pub receive: receive::Slot,
+    /// Set in the instance that stays running.
+    pub localsend: OnceCell<LocalSend>,
+    /// While LocalSend receiving is on, the app keeps running.
+    pub lan_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     main_window: RefCell<Option<adw::ApplicationWindow>>,
     toasts: RefCell<Option<adw::ToastOverlay>>,
     /// Keeps the tray icon alive. Dropping the handle removes the icon.
@@ -43,6 +53,7 @@ pub struct Shell {
 impl Shell {
     fn new(app: &adw::Application) -> Rc<Self> {
         let bin = owly::binary();
+        let airdrop = owly::installed(&bin) && owly::daemon_installed();
         let send_json = owly::send_supports_json(&bin);
         let radio_app = app.clone();
         let radio = Radio::new(bin.clone(), move |reason| {
@@ -55,9 +66,12 @@ impl Shell {
             app: app.clone(),
             radio,
             bin,
+            airdrop,
             send_json,
             settings: RefCell::new(Settings::load()),
             receive: receive::Slot::default(),
+            localsend: OnceCell::new(),
+            lan_hold: RefCell::new(None),
             main_window: RefCell::new(None),
             toasts: RefCell::new(None),
             tray: RefCell::new(None),
@@ -95,7 +109,10 @@ fn main() -> glib::ExitCode {
 
     {
         let shell = shell.clone();
-        app.connect_startup(move |_| start_tray(&shell));
+        app.connect_startup(move |_| {
+            start_tray(&shell);
+            lan::start(&shell);
+        });
     }
     {
         let shell = shell.clone();
@@ -153,6 +170,17 @@ fn register_actions(shell: &Rc<Shell>) {
         action.connect_activate(move |_, param| {
             if let Some(id) = param.and_then(|p| p.get::<u64>()) {
                 receive::answer(&shell, id, accept);
+            }
+        });
+        app.add_action(&action);
+    }
+
+    for (name, accept) in [("lan-accept", true), ("lan-decline", false)] {
+        let action = gio::SimpleAction::new(name, Some(glib::VariantTy::UINT64));
+        let shell = shell.clone();
+        action.connect_activate(move |_, param| {
+            if let Some(id) = param.and_then(|p| p.get::<u64>()) {
+                lan::answer(&shell, id, accept);
             }
         });
         app.add_action(&action);
@@ -266,7 +294,7 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     icon.set_margin_top(18);
     let title = gtk4::Label::new(Some("Drop files to send"));
     title.add_css_class("title-2");
-    let subtitle = gtk4::Label::new(Some("To an iPhone, iPad or Mac nearby"));
+    let subtitle = gtk4::Label::new(Some("To a phone or computer nearby"));
     subtitle.add_css_class("dim-label");
     let choose = gtk4::Button::with_label("Choose Files…");
     choose.add_css_class("suggested-action");
@@ -304,14 +332,22 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     // Preferences
     let group = adw::PreferencesGroup::new();
 
+    let lan_row = adw::SwitchRow::builder()
+        .title("Receive with LocalSend")
+        .subtitle("From phones and computers on this network. Wi-Fi stays on.")
+        .active(shell.lan_hold.borrow().is_some())
+        .sensitive(shell.localsend.get().is_some())
+        .build();
     let receive_row = adw::SwitchRow::builder()
-        .title("Receive from nearby Apple devices")
-        .subtitle("Accepts for 10 minutes. Wi-Fi is paused while this is on.")
+        .title("Receive over AirDrop")
+        .subtitle("For 10 minutes. Wi-Fi is paused while this is on.")
+        .visible(shell.airdrop)
         .build();
     let ble_row = adw::SwitchRow::builder()
         .title("Wake nearby devices over Bluetooth")
         .subtitle("Helps iPhones and Macs find you. Turn off if Bluetooth audio drops out.")
         .active(shell.settings.borrow().ble)
+        .visible(shell.airdrop)
         .build();
     let dir_row = adw::ActionRow::builder()
         .title("Save received files to")
@@ -323,6 +359,7 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     change.add_css_class("flat");
     dir_row.add_suffix(&change);
     dir_row.set_activatable_widget(Some(&change));
+    group.add(&lan_row);
     group.add(&receive_row);
     group.add(&ble_row);
     group.add(&dir_row);
@@ -350,9 +387,10 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     toolbar.set_content(Some(&overlay));
     win.set_content(Some(&toolbar));
 
-    if !shell.send_json {
-        let toast =
-            adw::Toast::new("Sending needs owly with `send --json`. Set OWLY_BIN to that build.");
+    if shell.airdrop && !shell.send_json {
+        let toast = adw::Toast::new(
+            "AirDrop sending needs owly with `send --json`. Set OWLY_BIN to that build.",
+        );
         toast.set_timeout(0);
         overlay.add_toast(toast);
     }
@@ -369,6 +407,19 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
             } else {
                 receive::stop(&shell);
             }
+        });
+    }
+    {
+        let shell = shell.clone();
+        lan_row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if let Err(err) = lan::set_receiving(&shell, on) {
+                shell.toast(&err);
+                row.set_active(false);
+                return;
+            }
+            shell.settings.borrow_mut().localsend = on;
+            shell.save_settings();
         });
     }
     {
@@ -395,6 +446,12 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
                 dir_row.set_subtitle(&path.display().to_string());
                 shell.settings.borrow_mut().download_dir = path;
                 shell.save_settings();
+                // Point LocalSend at the new folder.
+                if shell.lan_hold.borrow().is_some() {
+                    if let Err(err) = lan::set_receiving(&shell, true) {
+                        shell.toast(&err);
+                    }
+                }
             });
         });
     }

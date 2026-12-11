@@ -1,7 +1,7 @@
 //! The `owly` command line as child processes: argument lists, the JSON event
 //! stream described in docs/cli-json.md, and the handles the UI drives.
 //!
-//! Nothing here touches GTK. Each child gets two reader threads that turn its
+//! Nothing here touches the UI. Each child gets two reader threads that turn its
 //! stdout and stderr into `Message`s on an async channel, which the UI drains
 //! on the GLib main loop.
 
@@ -23,10 +23,44 @@ pub const BINARY_ENV: &str = "OWLY_BIN";
 /// reach one process, with whatever environment it was first started with.
 const PRIVATE_BINARY: &str = ".local/lib/tuxdrop2/owly";
 
+const DAEMON_NAME: &str = "io.github.t4t5.Owly";
+
 /// The binary to run: `$OWLY_BIN`, else TuxDrop2's private copy, else `owly`
 /// from `$PATH`.
 pub fn binary() -> PathBuf {
-    choose_binary(std::env::var_os(BINARY_ENV), std::env::var_os("HOME"))
+    // A copy built for the host may not run in a sandbox, which has its own.
+    let home = std::env::var_os("HOME").filter(|_| !sandboxed());
+    choose_binary(std::env::var_os(BINARY_ENV), home)
+}
+
+/// True inside a Flatpak.
+pub fn sandboxed() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+/// True when owlyd is installed. The `owly` command alone can't use the radio,
+/// and a Flatpak brings the command but not the system service.
+pub fn daemon_installed() -> bool {
+    let Ok(bus) = gtk4::gio::bus_get_sync(gtk4::gio::BusType::System, gtk4::gio::Cancellable::NONE)
+    else {
+        return false;
+    };
+    ["ListActivatableNames", "ListNames"].iter().any(|method| {
+        bus.call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            method,
+            None,
+            None,
+            gtk4::gio::DBusCallFlags::NONE,
+            2000,
+            gtk4::gio::Cancellable::NONE,
+        )
+        .ok()
+        .and_then(|reply| reply.child_value(0).get::<Vec<String>>())
+        .is_some_and(|names| names.iter().any(|name| name == DAEMON_NAME))
+    })
 }
 
 fn choose_binary(overridden: Option<OsString>, home: Option<OsString>) -> PathBuf {
@@ -218,6 +252,14 @@ pub fn send_args(device_id: &str, files: &[PathBuf], ble: bool) -> Vec<OsString>
     args.push("--".into());
     args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
     args
+}
+
+/// Whether there is an owly to run at all.
+pub fn installed(bin: &Path) -> bool {
+    Command::new(bin)
+        .arg("--help")
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 
 /// True when the binary's `send` help lists `--json`, i.e. it can drive the

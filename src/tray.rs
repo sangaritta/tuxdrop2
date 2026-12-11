@@ -84,7 +84,12 @@ impl ksni::Tray for Tray {
 pub fn start(commands: Sender<Command>) -> Option<ksni::blocking::Handle<Tray>> {
     // At login the panel may not be up yet; keep retrying instead of giving up.
     let tray = Tray { commands };
-    match tray.assume_sni_available(true).spawn() {
+    // A Flatpak may not own the per-process bus name a tray icon usually takes.
+    match tray
+        .disable_dbus_name(crate::owly::sandboxed())
+        .assume_sni_available(true)
+        .spawn()
+    {
         Ok(handle) => Some(handle),
         Err(err) => {
             eprintln!("tuxdrop2: no system tray available: {err}");

@@ -1,19 +1,22 @@
-//! The send window. It holds the radio while it looks for nearby devices and
-//! while the files go out, then releases it so Wi-Fi comes back. The device
-//! list updates live; the search gives up after `SEARCH_SECONDS`.
+//! The send window. It looks for devices over LocalSend and AirDrop and lists
+//! them live; the search gives up after `SEARCH_SECONDS`. For AirDrop it holds
+//! the radio while searching and sending, then releases it so Wi-Fi comes
+//! back. Where that would cut the only network, AirDrop waits for a button.
 
 use std::cell::RefCell;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+use crate::localsend::{Peer, Search, Sending, Transfer};
 use crate::nearby::{Nearby, Seen};
+use crate::network;
 use crate::owly::{self, Device, Event, Handle, Message};
 use crate::radio::{self, Lease, SEARCH_SECONDS, SEND_SECONDS};
 use crate::Shell;
@@ -23,7 +26,17 @@ const ROUND_SECONDS: u64 = 10;
 /// Keeps a browse that exits at once from being restarted in a tight loop.
 const ROUND_PAUSE: Duration = Duration::from_millis(500);
 
-const EMPTY_SEARCHING: &str =
+/// A LocalSend device that has not answered for this long has left.
+const PEER_TIMEOUT: Duration = Duration::from_secs(20);
+const PEER_CHECK: Duration = Duration::from_secs(5);
+/// How long to wait before suggesting what to do on the other device.
+const HINT_AFTER_SECONDS: u32 = 4;
+
+const HINT_BOTH: &str =
+    "No devices yet. On the other device, open LocalSend, or open AirDrop and choose \u{201C}Everyone for 10 Minutes\u{201D}.";
+const HINT_LOCALSEND: &str =
+    "No devices yet. Open LocalSend on the other device, on the same network.";
+const HINT_AIRDROP: &str =
     "No devices yet. On the other device, open AirDrop and choose \u{201C}Everyone for 10 Minutes\u{201D}.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,12 +52,20 @@ struct State {
     mode: Mode,
     child: Option<Handle>,
     lease: Option<Lease>,
+    /// Devices found over AirDrop.
     devices: Nearby,
+    /// Devices found over LocalSend, in the order of their rows.
+    peers: Vec<(Peer, Instant)>,
+    lan_search: Option<Search>,
+    transfer: Option<Transfer>,
     /// Identifies the current search, so an old one's timer does nothing.
     search: u64,
-    /// The current search has not been stopped or timed out.
+    /// The AirDrop search has not been stopped or timed out.
     searching: bool,
-    target: Option<Device>,
+    /// Enough time has passed to suggest what to do.
+    hint: bool,
+    /// Name of the device being sent to.
+    target: Option<String>,
     /// A terminal result (delivered, declined, failed) has been shown.
     finished: bool,
     cancelled: bool,
@@ -57,6 +78,11 @@ struct Window {
     win: adw::Window,
     stack: gtk4::Stack,
     list: gtk4::ListBox,
+    lan_list: gtk4::ListBox,
+    list_title: gtk4::Label,
+    lan_title: gtk4::Label,
+    air_note: gtk4::Label,
+    air_button: gtk4::Button,
     summary: gtk4::Label,
     searching: gtk4::Box,
     empty: gtk4::Label,
@@ -75,15 +101,7 @@ pub fn present(shell: &Rc<Shell>, files: Vec<PathBuf>) {
     }
     let ui = build(shell, files);
     ui.win.present();
-    if shell.send_json {
-        ui.scan();
-    } else {
-        ui.show_result(
-            "dialog-error-symbolic",
-            "Sending needs a newer owly",
-            "This owly build has no JSON output for `owly send`. Set OWLY_BIN to the patched binary and try again.",
-        );
-    }
+    ui.scan();
 }
 
 fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
@@ -113,9 +131,34 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
     searching.append(&spinner);
     searching.append(&searching_label);
 
-    let list = gtk4::ListBox::new();
-    list.add_css_class("boxed-list");
-    list.set_selection_mode(gtk4::SelectionMode::None);
+    let device_list = || {
+        let list = gtk4::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk4::SelectionMode::None);
+        list.set_visible(false);
+        list
+    };
+    let list = device_list();
+    let lan_list = device_list();
+    let heading = |text| {
+        let label = gtk4::Label::new(Some(text));
+        label.add_css_class("heading");
+        label.set_xalign(0.0);
+        label.set_visible(false);
+        label
+    };
+    let list_title = heading("AirDrop");
+    let lan_title = heading("LocalSend");
+
+    let air_note = gtk4::Label::new(None);
+    air_note.add_css_class("dim-label");
+    air_note.set_wrap(true);
+    air_note.set_justify(gtk4::Justification::Center);
+    air_note.set_visible(false);
+    let air_button = gtk4::Button::with_label("Search with AirDrop");
+    air_button.add_css_class("pill");
+    air_button.set_halign(gtk4::Align::Center);
+    air_button.set_visible(false);
 
     let empty = gtk4::Label::new(None);
     empty.add_css_class("dim-label");
@@ -130,8 +173,15 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
     devices_page.set_margin_end(18);
     devices_page.append(&summary);
     devices_page.append(&searching);
-    devices_page.append(&list);
+    for (title, devices) in [(&lan_title, &lan_list), (&list_title, &list)] {
+        let section = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        section.append(title);
+        section.append(devices);
+        devices_page.append(&section);
+    }
     devices_page.append(&empty);
+    devices_page.append(&air_note);
+    devices_page.append(&air_button);
 
     let clamp = adw::Clamp::builder()
         .maximum_size(480)
@@ -191,6 +241,11 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
         win: win.clone(),
         stack,
         list,
+        lan_list,
+        list_title,
+        lan_title,
+        air_note,
+        air_button: air_button.clone(),
         summary,
         searching,
         empty,
@@ -204,8 +259,12 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
             child: None,
             lease: None,
             devices: Nearby::default(),
+            peers: Vec::new(),
+            lan_search: None,
+            transfer: None,
             search: 0,
             searching: false,
+            hint: false,
             target: None,
             finished: false,
             cancelled: false,
@@ -233,6 +292,22 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
     }
     {
         let ui = ui.clone();
+        ui.lan_list.clone().connect_row_activated(move |_, row| {
+            let Ok(index) = usize::try_from(row.index()) else {
+                return;
+            };
+            let peer = ui.state.borrow().peers.get(index).map(|(p, _)| p.clone());
+            if let Some(peer) = peer {
+                ui.send_lan(peer);
+            }
+        });
+    }
+    {
+        let ui = ui.clone();
+        air_button.connect_clicked(move |_| ui.search_airdrop_instead());
+    }
+    {
+        let ui = ui.clone();
         cancel.connect_clicked(move |_| ui.cancel());
     }
     {
@@ -255,25 +330,200 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
 }
 
 impl Window {
-    /// Starts a new search with an empty list. It runs round after round until
-    /// a device is picked, the window closes, or `SEARCH_SECONDS` pass.
+    /// Starts a new search with empty lists. It runs until a device is picked,
+    /// the window closes, or `SEARCH_SECONDS` pass.
     fn scan(self: &Rc<Self>) {
+        let lease = self.stop_searching();
+        drop(lease);
         self.stack.set_visible_child_name("devices");
         self.refresh.set_sensitive(false);
         self.searching.set_visible(true);
         self.empty.set_visible(false);
+        self.air_note.set_visible(false);
+        self.air_button.set_visible(false);
         self.summary.set_label(&describe_files(&self.files));
         self.clear_devices();
 
         let search = {
             let mut st = self.state.borrow_mut();
             st.search += 1;
-            st.searching = true;
+            st.hint = false;
             st.search
         };
+        self.search_lan(search);
+        if self.shell.airdrop && !self.shell.send_json {
+            self.note("AirDrop sending needs a newer owly, one with `send --json`.");
+        } else if self.shell.airdrop {
+            if network::only_wifi() {
+                self.note("AirDrop turns Wi-Fi off while it searches and sends.");
+                self.air_button.set_visible(true);
+            } else {
+                self.search_airdrop(search);
+            }
+        }
+
         let this = self.clone();
         glib::timeout_add_seconds_local_once(SEARCH_SECONDS, move || this.time_out(search));
+        let this = self.clone();
+        glib::timeout_add_seconds_local_once(HINT_AFTER_SECONDS, move || {
+            if this.state.borrow().search == search {
+                this.state.borrow_mut().hint = true;
+                this.update_lists();
+            }
+        });
+    }
+
+    fn note(&self, text: &str) {
+        self.air_note.set_label(text);
+        self.air_note.set_visible(true);
+    }
+
+    fn search_airdrop(self: &Rc<Self>, search: u64) {
+        self.state.borrow_mut().searching = true;
         self.round(search);
+    }
+
+    /// The button shown when AirDrop would take the only network away. The
+    /// LocalSend devices go, as they are about to be out of reach.
+    fn search_airdrop_instead(self: &Rc<Self>) {
+        let (lan_search, search) = {
+            let mut st = self.state.borrow_mut();
+            st.peers.clear();
+            (st.lan_search.take(), st.search)
+        };
+        drop(lan_search);
+        remove_rows(&self.lan_list);
+        self.air_button.set_visible(false);
+        self.air_note.set_visible(false);
+        self.searching.set_visible(true);
+        self.update_lists();
+        self.search_airdrop(search);
+    }
+
+    fn search_lan(self: &Rc<Self>, search: u64) {
+        let Some(localsend) = self.shell.localsend.get() else {
+            return;
+        };
+        let (handle, peers) = match localsend.search() {
+            Ok(started) => started,
+            Err(err) => {
+                eprintln!("tuxdrop2: LocalSend search: {err}");
+                return;
+            }
+        };
+        self.state.borrow_mut().lan_search = Some(handle);
+
+        // The channel closes when the search is dropped.
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(peer) = peers.recv().await {
+                let current = {
+                    let st = this.state.borrow();
+                    st.search == search && st.lan_search.is_some()
+                };
+                if !current {
+                    break;
+                }
+                this.add_peer(peer);
+            }
+        });
+
+        let this = self.clone();
+        glib::timeout_add_local(PEER_CHECK, move || {
+            {
+                let st = this.state.borrow();
+                if st.search != search || st.lan_search.is_none() {
+                    return glib::ControlFlow::Break;
+                }
+            }
+            this.drop_quiet_peers();
+            glib::ControlFlow::Continue
+        });
+    }
+
+    fn add_peer(&self, peer: Peer) {
+        let known = {
+            let mut st = self.state.borrow_mut();
+            let at = st
+                .peers
+                .iter()
+                .position(|(p, _)| p.fingerprint == peer.fingerprint);
+            match at {
+                Some(at) => st.peers[at] = (peer.clone(), Instant::now()),
+                None => st.peers.push((peer.clone(), Instant::now())),
+            }
+            at
+        };
+        if let Some(at) = known {
+            let row = i32::try_from(at)
+                .ok()
+                .and_then(|at| self.lan_list.row_at_index(at))
+                .and_downcast::<adw::ActionRow>();
+            if let Some(row) = row {
+                row.set_title(&glib::markup_escape_text(&peer.name));
+            }
+            return;
+        }
+        let phone = peer.device_type.as_deref() == Some("mobile");
+        let icon = if phone {
+            "phone-symbolic"
+        } else {
+            "computer-symbolic"
+        };
+        append_device(&self.lan_list, &peer.name, &peer.ip.to_string(), icon);
+        self.update_lists();
+    }
+
+    fn drop_quiet_peers(&self) {
+        let gone: Vec<usize> = {
+            let mut st = self.state.borrow_mut();
+            let gone: Vec<usize> = st
+                .peers
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, (_, seen))| seen.elapsed() > PEER_TIMEOUT)
+                .map(|(at, _)| at)
+                .collect();
+            for &at in &gone {
+                st.peers.remove(at);
+            }
+            gone
+        };
+        for at in gone {
+            if let Some(row) = i32::try_from(at)
+                .ok()
+                .and_then(|at| self.lan_list.row_at_index(at))
+            {
+                self.lan_list.remove(&row);
+            }
+        }
+        self.update_lists();
+    }
+
+    /// Shows the sections that have devices, or the hint when none do.
+    fn update_lists(&self) {
+        let (lan, air, hint, lan_on, air_on) = {
+            let st = self.state.borrow();
+            (
+                !st.peers.is_empty(),
+                !st.devices.is_empty(),
+                st.hint,
+                st.lan_search.is_some(),
+                st.searching,
+            )
+        };
+        self.lan_title.set_visible(lan);
+        self.lan_list.set_visible(lan);
+        self.list_title.set_visible(air);
+        self.list.set_visible(air);
+        self.empty.set_label(match (lan_on, air_on) {
+            (true, true) => HINT_BOTH,
+            (false, true) => HINT_AIRDROP,
+            _ => HINT_LOCALSEND,
+        });
+        self.empty
+            .set_visible(hint && !lan && !air && (lan_on || air_on));
     }
 
     fn is_searching(&self, search: u64) -> bool {
@@ -303,12 +553,7 @@ impl Window {
                     }
                     Err(err) => {
                         if this.is_searching(search) {
-                            this.state.borrow_mut().searching = false;
-                            this.show_result(
-                                "dialog-error-symbolic",
-                                "Couldn't turn on the radio",
-                                &err,
-                            );
+                            this.airdrop_failed("Couldn't turn on the radio", &err);
                         }
                         return;
                     }
@@ -316,17 +561,18 @@ impl Window {
             }
             let ble = this.shell.settings.borrow().ble;
             if let Err(err) = this.spawn(&owly::browse_args(ROUND_SECONDS, ble), Mode::Scanning) {
-                this.search_failed(&err);
+                this.airdrop_failed("Couldn't search", &err);
             }
         });
     }
 
     /// Drops the devices that went quiet and goes again.
     fn round_ended(self: &Rc<Self>) {
-        let (gone, empty, search) = {
+        let (gone, search) = {
             let mut st = self.state.borrow_mut();
             let gone = st.devices.end_round();
-            (gone, st.devices.is_empty(), st.search)
+            st.hint = true;
+            (gone, st.search)
         };
         for row in gone {
             if let Some(row) = i32::try_from(row)
@@ -336,44 +582,73 @@ impl Window {
                 self.list.remove(&row);
             }
         }
-        self.empty.set_label(EMPTY_SEARCHING);
-        self.empty.set_visible(empty);
+        self.update_lists();
         let this = self.clone();
         glib::timeout_add_local_once(ROUND_PAUSE, move || this.round(search));
     }
 
-    fn search_failed(self: &Rc<Self>, reason: &str) {
-        let lease = self.stop_searching();
+    /// With LocalSend still usable, an AirDrop failure is only a note.
+    fn airdrop_failed(self: &Rc<Self>, title: &str, reason: &str) {
+        let (lease, lan_search, search) = {
+            let mut st = self.state.borrow_mut();
+            st.searching = false;
+            st.mode = Mode::Idle;
+            st.devices.clear();
+            (st.lease.take(), st.lan_search.is_some(), st.search)
+        };
         drop(lease);
-        self.show_result("dialog-error-symbolic", "Couldn't search", reason);
+        remove_rows(&self.list);
+        if self.shell.localsend.get().is_none() {
+            self.show_result("dialog-error-symbolic", title, reason);
+            return;
+        }
+        if !lan_search {
+            self.search_lan(search);
+        }
+        self.note(&format!("{title} with AirDrop: {reason}"));
+        self.air_button.set_visible(true);
+        self.update_lists();
     }
 
-    /// Ends the search and hands back the radio hold for the caller to drop.
+    /// Ends both searches and hands back the radio hold for the caller to drop.
     fn stop_searching(&self) -> Option<Lease> {
-        let mut st = self.state.borrow_mut();
-        st.searching = false;
-        if st.mode == Mode::Scanning {
-            st.mode = Mode::Idle;
-            // The child's remaining messages are stale now.
-            st.gen += 1;
-            if let Some(child) = st.child.take() {
-                let _ = child.terminate();
+        let (lan_search, lease) = {
+            let mut st = self.state.borrow_mut();
+            st.searching = false;
+            if st.mode == Mode::Scanning {
+                st.mode = Mode::Idle;
+                // The child's remaining messages are stale now.
+                st.gen += 1;
+                if let Some(child) = st.child.take() {
+                    let _ = child.terminate();
+                }
             }
-        }
-        st.lease.take()
+            (st.lan_search.take(), st.lease.take())
+        };
+        drop(lan_search);
+        lease
     }
 
     /// Gives the radio back after a long search, so a forgotten window doesn't
-    /// keep Wi-Fi off. The list goes too: its devices can't be reached now.
+    /// keep Wi-Fi off. The lists go too: their devices can't be reached now.
     fn time_out(&self, search: u64) {
         // Once a device is picked the search is over and this does nothing.
-        if !self.is_searching(search) || self.state.borrow().mode == Mode::Sending {
+        let over = {
+            let st = self.state.borrow();
+            st.search != search
+                || st.closed
+                || st.mode == Mode::Sending
+                || !(st.searching || st.lan_search.is_some())
+        };
+        if over {
             return;
         }
         let lease = self.stop_searching();
         drop(lease);
         self.clear_devices();
         self.searching.set_visible(false);
+        self.air_note.set_visible(false);
+        self.air_button.set_visible(false);
         self.refresh.set_sensitive(true);
         self.empty.set_label(&format!(
             "Stopped searching after {} minutes. Press \u{21BB} to search again.",
@@ -382,26 +657,85 @@ impl Window {
         self.empty.set_visible(true);
     }
 
-    fn send_to(self: &Rc<Self>, device: Device) {
-        let ble = self.shell.settings.borrow().ble;
-        let args = owly::send_args(&device.id, &self.files, ble);
+    fn show_sending(&self, name: &str) {
         {
             let mut st = self.state.borrow_mut();
-            st.searching = false;
-            st.target = Some(device.clone());
+            st.target = Some(name.to_owned());
             st.finished = false;
             st.cancelled = false;
         }
-        self.sending_title
-            .set_label(&format!("Sending to {}", device.name));
+        self.sending_title.set_label(&format!("Sending to {name}"));
         self.progress.set_fraction(0.0);
         self.stack.set_visible_child_name("sending");
+    }
+
+    fn send_to(self: &Rc<Self>, device: Device) {
+        let ble = self.shell.settings.borrow().ble;
+        let args = owly::send_args(&device.id, &self.files, ble);
+        let lan_search = {
+            let mut st = self.state.borrow_mut();
+            st.searching = false;
+            st.lan_search.take()
+        };
+        drop(lan_search);
+        self.show_sending(&device.name);
         if let Err(err) = self.spawn(&args, Mode::Sending) {
             self.finish_failed(&err);
         }
     }
 
-    fn cancel(&self) {
+    fn send_lan(self: &Rc<Self>, peer: Peer) {
+        let Some(localsend) = self.shell.localsend.get() else {
+            return;
+        };
+        // Also gives Wi-Fi back if AirDrop had it.
+        let lease = self.stop_searching();
+        drop(lease);
+        self.show_sending(&peer.name);
+        let (transfer, events) = localsend.send(peer, self.files.clone());
+        let gen = {
+            let mut st = self.state.borrow_mut();
+            st.gen += 1;
+            st.mode = Mode::Sending;
+            st.transfer = Some(transfer);
+            st.gen
+        };
+        let this = self.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(event) = events.recv().await {
+                if this.state.borrow().gen != gen {
+                    break;
+                }
+                this.on_sending(event);
+            }
+        });
+    }
+
+    fn on_sending(self: &Rc<Self>, event: Sending) {
+        match event {
+            Sending::Waiting => self.on_message(Message::Event(Event::Accepted)),
+            Sending::Progress { sent, total } => {
+                self.on_message(Message::Event(Event::Progress { sent, total }));
+            }
+            Sending::Delivered => self.on_message(Message::Event(Event::Delivered)),
+            Sending::Declined => self.on_message(Message::Event(Event::Declined)),
+            Sending::Failed(reason) => self.finish_failed(&reason),
+        }
+    }
+
+    fn cancel(self: &Rc<Self>) {
+        let transfer = self.state.borrow_mut().transfer.take();
+        if let Some(transfer) = transfer {
+            // Dropping it tells the other device.
+            drop(transfer);
+            self.state.borrow_mut().gen += 1;
+            self.finish(
+                "process-stop-symbolic",
+                "Sending cancelled",
+                "Nothing more was sent.",
+            );
+            return;
+        }
         let mut st = self.state.borrow_mut();
         st.cancelled = true;
         if let Some(child) = st.child.as_ref() {
@@ -487,7 +821,10 @@ impl Window {
             Mode::Scanning if code == Some(0) => self.round_ended(),
             Mode::Scanning => {
                 let status = code.map_or("was killed".to_owned(), |c| format!("status {c}"));
-                self.search_failed(&format!("owly stopped unexpectedly ({status})."));
+                self.airdrop_failed(
+                    "Couldn't search",
+                    &format!("owly stopped unexpectedly ({status})."),
+                );
             }
             Mode::Sending if !finished => {
                 if cancelled {
@@ -514,7 +851,7 @@ impl Window {
                 .and_then(|row| self.list.row_at_index(row))
                 .and_downcast::<adw::ActionRow>();
             if let Some(row) = row {
-                row.set_title(&name);
+                row.set_title(&glib::markup_escape_text(&name));
             }
             return;
         }
@@ -523,36 +860,37 @@ impl Window {
         } else {
             "computer-symbolic"
         };
-        let row = adw::ActionRow::builder()
-            .title(&name)
-            .subtitle("Send here")
-            .activatable(true)
-            .build();
-        row.add_prefix(&gtk4::Image::from_icon_name(icon));
-        row.add_suffix(&gtk4::Image::from_icon_name("go-next-symbolic"));
-        self.list.append(&row);
-        self.empty.set_visible(false);
+        append_device(&self.list, &name, "Send here", icon);
+        self.update_lists();
     }
 
     fn clear_devices(&self) {
-        while let Some(row) = self.list.row_at_index(0) {
-            self.list.remove(&row);
+        remove_rows(&self.list);
+        remove_rows(&self.lan_list);
+        {
+            let mut st = self.state.borrow_mut();
+            st.devices.clear();
+            st.peers.clear();
         }
-        self.state.borrow_mut().devices.clear();
+        self.update_lists();
     }
 
     fn target_name(&self) -> String {
         self.state
             .borrow()
             .target
-            .as_ref()
-            .map_or_else(|| "device".to_owned(), |d| d.name.clone())
+            .clone()
+            .unwrap_or_else(|| "device".to_owned())
     }
 
     fn finish(self: &Rc<Self>, icon: &str, title: &str, description: &str) {
         let lease = {
             let mut st = self.state.borrow_mut();
             st.finished = true;
+            st.transfer = None;
+            if st.child.is_none() {
+                st.mode = Mode::Idle;
+            }
             st.lease.take()
         };
         // Wi-Fi comes back as soon as nothing else holds the radio.
@@ -572,13 +910,20 @@ impl Window {
     }
 
     fn close(&self) {
-        let (lease, child) = {
+        let (lease, child, lan_search, transfer) = {
             let mut st = self.state.borrow_mut();
             st.closed = true;
             st.searching = false;
             st.mode = Mode::Idle;
-            (st.lease.take(), st.child.take())
+            (
+                st.lease.take(),
+                st.child.take(),
+                st.lan_search.take(),
+                st.transfer.take(),
+            )
         };
+        drop(lan_search);
+        drop(transfer);
         if let Some(child) = child {
             let _ = child.terminate();
         }
@@ -586,16 +931,50 @@ impl Window {
     }
 }
 
+/// Titles are markup, and names come from other devices.
+fn append_device(list: &gtk4::ListBox, name: &str, detail: &str, icon: &str) {
+    let row = adw::ActionRow::builder()
+        .title(glib::markup_escape_text(name))
+        .subtitle(detail)
+        .activatable(true)
+        .build();
+    row.add_prefix(&gtk4::Image::from_icon_name(icon));
+    row.add_suffix(&gtk4::Image::from_icon_name("go-next-symbolic"));
+    list.append(&row);
+}
+
+fn remove_rows(list: &gtk4::ListBox) {
+    while let Some(row) = list.row_at_index(0) {
+        list.remove(&row);
+    }
+}
+
+/// How many files will go out and their size, looking inside folders.
+fn tally(path: &Path, chosen: bool) -> (usize, u64) {
+    // Links found inside a folder are not sent, so they are not counted either.
+    if !chosen && path.is_symlink() {
+        return (0, 0);
+    }
+    if path.is_dir() {
+        return std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| tally(&entry.path(), false))
+            .fold((0, 0), |(n, size), (m, more)| (n + m, size + more));
+    }
+    (1, std::fs::metadata(path).map_or(0, |m| m.len()))
+}
+
 fn describe_files(files: &[PathBuf]) -> String {
-    let total: u64 = files
+    let (count, total) = files
         .iter()
-        .filter_map(|p| std::fs::metadata(p).ok())
-        .map(|m| m.len())
-        .sum();
-    let count = if files.len() == 1 {
+        .map(|path| tally(path, true))
+        .fold((0, 0), |(n, size), (m, more)| (n + m, size + more));
+    let count = if count == 1 {
         "1 file".to_owned()
     } else {
-        format!("{} files", files.len())
+        format!("{count} files")
     };
     format!("{count} · {}", glib::format_size(total))
 }
@@ -607,4 +986,21 @@ pub fn files_from_model(model: &gio::ListModel) -> Vec<PathBuf> {
         .filter_map(|item| item.downcast::<gio::File>().ok())
         .filter_map(|file| file.path())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_the_files_inside_folders() {
+        let dir = std::env::temp_dir().join(format!("tuxdrop2-tally-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("inner")).unwrap();
+        std::fs::write(dir.join("a"), "12345").unwrap();
+        std::fs::write(dir.join("inner/b"), "123").unwrap();
+        std::os::unix::fs::symlink(dir.join("a"), dir.join("inner/link")).unwrap();
+
+        assert_eq!(tally(&dir, true), (2, 8));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

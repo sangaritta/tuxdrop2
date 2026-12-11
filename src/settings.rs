@@ -11,6 +11,8 @@ const GROUP: &str = "general";
 pub struct Settings {
     /// Send a Bluetooth advertisement that wakes nearby Apple receivers.
     pub ble: bool,
+    /// Receive with LocalSend, also after the next login.
+    pub localsend: bool,
     /// Where received files are saved.
     pub download_dir: PathBuf,
 }
@@ -19,6 +21,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ble: true,
+            localsend: false,
             download_dir: default_download_dir(),
         }
     }
@@ -39,7 +42,9 @@ fn choose_download_dir(xdg: Option<PathBuf>, home: &Path) -> PathBuf {
 }
 
 fn path() -> PathBuf {
-    glib::user_config_dir().join("tuxdrop2").join("settings.ini")
+    glib::user_config_dir()
+        .join("tuxdrop2")
+        .join("settings.ini")
 }
 
 impl Settings {
@@ -53,6 +58,9 @@ impl Settings {
         }
         Self {
             ble: file.boolean(GROUP, "ble").unwrap_or(defaults.ble),
+            localsend: file
+                .boolean(GROUP, "localsend")
+                .unwrap_or(defaults.localsend),
             download_dir: file
                 .string(GROUP, "download-dir")
                 .map(PathBuf::from)
@@ -63,6 +71,7 @@ impl Settings {
     pub fn save(&self) -> io::Result<()> {
         let file = KeyFile::new();
         file.set_boolean(GROUP, "ble", self.ble);
+        file.set_boolean(GROUP, "localsend", self.localsend);
         file.set_string(GROUP, "download-dir", &self.download_dir.to_string_lossy());
         let path = path();
         if let Some(dir) = path.parent() {
