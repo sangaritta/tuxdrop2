@@ -76,8 +76,9 @@ impl ksni::Tray for Tray {
 /// Puts the icon on the panel. Returns `None` when no tray host is running,
 /// so the caller can fall back to a plain window app.
 pub fn start(commands: Sender<Command>) -> Option<ksni::blocking::Handle<Tray>> {
+    // At login the panel may not be up yet; keep retrying instead of giving up.
     let tray = Tray { commands };
-    match tray.spawn() {
+    match tray.assume_sni_available(true).spawn() {
         Ok(handle) => Some(handle),
         Err(err) => {
             eprintln!("tuxdrop: no system tray available: {err}");

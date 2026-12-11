@@ -39,6 +39,11 @@ sed "s|@OWLY_BIN@|$owly_bin|g" "$here/send-with-tuxdrop.nautilus.in" \
     > "$nautilus/Send with TuxDrop"
 chmod +x "$nautilus/Send with TuxDrop"
 
+# Starts in the background at login: the tray icon shows, no window opens.
+autostart=$HOME/.config/autostart
+mkdir -p "$autostart"
+cp "$here/dev.tuxdrop.App.autostart.desktop" "$autostart/dev.tuxdrop.App.desktop"
+
 if [ -f "$here/icon.svg" ]; then
     cp "$here/icon.svg" "$icons/dev.tuxdrop.App.svg"
 fi
@@ -49,4 +54,5 @@ command -v desktop-file-validate >/dev/null 2>&1 && desktop-file-validate \
 
 echo "Installed. Service menu: $servicemenus/tuxdrop.desktop"
 echo "Nautilus script: $nautilus/Send with TuxDrop"
+echo "Autostart: $autostart/dev.tuxdrop.App.desktop"
 echo "Owly binary: $owly_bin"
