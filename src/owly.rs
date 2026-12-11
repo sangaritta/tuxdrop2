@@ -425,11 +425,11 @@ mod tests {
         assert_eq!(event(r#"{"event":"ready"}"#), Event::Ready);
         assert_eq!(
             event(
-                r#"{"event":"request","id":7,"sender":"Hera","items":["a.jpg","b.jpg"],"timeout":15}"#
+                r#"{"event":"request","id":7,"sender":"Studio MacBook","items":["a.jpg","b.jpg"],"timeout":15}"#
             ),
             Event::Request(Request {
                 id: 7,
-                sender: "Hera".into(),
+                sender: "Studio MacBook".into(),
                 items: vec!["a.jpg".into(), "b.jpg".into()],
                 timeout: 15,
             })
@@ -465,11 +465,11 @@ mod tests {
     fn parses_browse_and_send_events() {
         assert_eq!(
             event(
-                r#"{"event":"receiver","id":"0123456789ab","name":"Hera","address":"[fe80::1%4]:8770"}"#
+                r#"{"event":"receiver","id":"0123456789ab","name":"Studio MacBook","address":"[fe80::1%4]:8770"}"#
             ),
             Event::Receiver(Device {
                 id: "0123456789ab".into(),
-                name: "Hera".into(),
+                name: "Studio MacBook".into(),
                 address: "[fe80::1%4]:8770".into(),
             })
         );
@@ -578,7 +578,7 @@ mod tests {
         let bin = fake_owly(
             &dir,
             r#"echo '{"event":"ready"}'
-echo '{"event":"request","id":1,"sender":"Hera","items":["a.jpg"],"timeout":15}'
+echo '{"event":"request","id":1,"sender":"Studio MacBook","items":["a.jpg"],"timeout":15}'
 echo 'looking around' >&2
 read answer
 case "$answer" in
@@ -619,7 +619,7 @@ exit 0"#,
         let dir = scratch("decline");
         let bin = fake_owly(
             &dir,
-            r#"echo '{"event":"request","id":4,"sender":"Hera","items":[],"timeout":15}'
+            r#"echo '{"event":"request","id":4,"sender":"Studio MacBook","items":[],"timeout":15}'
 read answer || true
 echo '{"event":"withdrawn","id":4}'"#,
         );
