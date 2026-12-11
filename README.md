@@ -3,6 +3,13 @@
 Send and receive files between Linux and iPhone, Mac, Android, Windows or
 another Linux PC, from one GTK4 / libadwaita app.
 
+<p>
+  <img src="docs/screenshots/send.png" width="360"
+       alt="TuxDrop2 send window listing nearby LocalSend and AirDrop devices on Linux">
+  <img src="docs/screenshots/main.png" width="360"
+       alt="TuxDrop2 main window: drop files to send, receive over LocalSend or AirDrop">
+</p>
+
 - **AirDrop** to and from nearby Apple devices, through
   [owly](https://github.com/t4t5/owly), on supported Wi-Fi cards
 - **LocalSend** to and from any device running

@@ -263,7 +263,7 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
         .application(&shell.app)
         .title("TuxDrop2")
         .default_width(440)
-        .default_height(600)
+        .default_height(720)
         .build();
     {
         // Forget the window when it closes, so the next "show" builds a new one.

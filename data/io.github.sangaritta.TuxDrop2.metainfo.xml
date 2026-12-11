@@ -29,6 +29,16 @@
   <url type="homepage">https://github.com/sangaritta/tuxdrop2</url>
   <url type="bugtracker">https://github.com/sangaritta/tuxdrop2/issues</url>
   <url type="vcs-browser">https://github.com/sangaritta/tuxdrop2</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Choosing a nearby device to send to</caption>
+      <image>https://raw.githubusercontent.com/sangaritta/tuxdrop2/main/docs/screenshots/send.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Receiving switches and preferences</caption>
+      <image>https://raw.githubusercontent.com/sangaritta/tuxdrop2/main/docs/screenshots/main.png</image>
+    </screenshot>
+  </screenshots>
   <keywords>
     <keyword>airdrop</keyword>
     <keyword>localsend</keyword>
