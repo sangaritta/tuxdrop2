@@ -1,13 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4fb3ff"/>
-      <stop offset="1" stop-color="#2262d9"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a8ee6"/>
+      <stop offset="1" stop-color="#1a4fa8"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfe6ff"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#g)"/>
-  <path d="M64 30 L64 84" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>
-  <path d="M42 64 L64 86 L86 64" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38 98 L90 98" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>
+  <!-- tile -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <!-- drop falling from above -->
+  <path d="M64 12 C64 12 42 38 42 52 A22 22 0 0 0 86 52 C86 38 64 12 64 12 Z" fill="url(#drop)"/>
+  <!-- penguin body -->
+  <ellipse cx="64" cy="84" rx="26" ry="30" fill="#1b1b1f"/>
+  <!-- belly -->
+  <ellipse cx="64" cy="88" rx="16" ry="21" fill="#ffffff"/>
+  <!-- eyes -->
+  <circle cx="56" cy="72" r="3.6" fill="#ffffff"/>
+  <circle cx="72" cy="72" r="3.6" fill="#ffffff"/>
+  <circle cx="57" cy="72.5" r="1.8" fill="#1b1b1f"/>
+  <circle cx="73" cy="72.5" r="1.8" fill="#1b1b1f"/>
+  <!-- beak -->
+  <path d="M59 79 L69 79 L64 86 Z" fill="#ffb300"/>
+  <!-- feet -->
+  <ellipse cx="55" cy="115" rx="8" ry="4" fill="#ffb300"/>
+  <ellipse cx="73" cy="115" rx="8" ry="4" fill="#ffb300"/>
 </svg>

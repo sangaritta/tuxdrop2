@@ -18,6 +18,7 @@ esac
 prefix=$HOME/.local
 apps=$prefix/share/applications
 icons=$prefix/share/icons/hicolor/scalable/apps
+symbolic=$prefix/share/icons/hicolor/symbolic/apps
 servicemenus=$prefix/share/kio/servicemenus
 nautilus=$prefix/share/nautilus/scripts
 
@@ -44,9 +45,11 @@ autostart=$HOME/.config/autostart
 mkdir -p "$autostart"
 cp "$here/dev.tuxdrop.App.autostart.desktop" "$autostart/dev.tuxdrop.App.desktop"
 
-if [ -f "$here/icon.svg" ]; then
-    cp "$here/icon.svg" "$icons/dev.tuxdrop.App.svg"
-fi
+mkdir -p "$symbolic"
+cp "$here/icon.svg" "$icons/dev.tuxdrop.App.svg"
+# Panel icon: one color, recolored by the desktop (KDE tray uses the -symbolic name).
+cp "$here/tuxdrop-symbolic.svg" "$symbolic/dev.tuxdrop.App-symbolic.svg"
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$prefix/share/icons/hicolor" 2>/dev/null || true
 
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 command -v desktop-file-validate >/dev/null 2>&1 && desktop-file-validate \

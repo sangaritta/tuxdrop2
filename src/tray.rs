@@ -38,7 +38,8 @@ impl ksni::Tray for Tray {
     }
 
     fn icon_name(&self) -> String {
-        crate::APP_ID.into()
+        // "-symbolic" lets the panel recolor the icon to match its theme.
+        format!("{}-symbolic", crate::APP_ID)
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
