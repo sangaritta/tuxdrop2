@@ -37,9 +37,14 @@ impl ksni::Tray for Tray {
         "TuxDrop".into()
     }
 
-    fn icon_name(&self) -> String {
-        // Full-color app icon: shows on any panel without relying on recoloring.
-        crate::APP_ID.into()
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        // Send the pixels, not a theme name: a panel that was already running
+        // when TuxDrop was installed cannot look the new name up.
+        vec![ksni::Icon {
+            width: 64,
+            height: 64,
+            data: include_bytes!("../data/tray-icon-64.argb").to_vec(),
+        }]
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
