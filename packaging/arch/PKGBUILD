@@ -24,8 +24,8 @@ options=('!lto' '!debug')
 install="${pkgname}.install"
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "owly-${_owlycommit}.tar.gz::https://github.com/sangaritta/owly/archive/${_owlycommit}.tar.gz")
-sha256sums=('SKIP'
-            'SKIP')
+sha256sums=('36adb0bc3e106317be25ffb8f12a64e9550a3af091616997ebcd5c83311510d9'
+            '0b61d3128b4eb351ea15b9d016d80cb4f844316a5558e1057ca719bcc0f0dcf4')
 
 _app() { echo "${srcdir}/${pkgname}-${pkgver}"; }
 _owly() { echo "${srcdir}/owly-${_owlycommit}"; }

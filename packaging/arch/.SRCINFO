@@ -1,0 +1,35 @@
+pkgbase = tuxdrop2
+	pkgdesc = AirDrop and LocalSend for Linux: send and receive files with iPhone, Mac, Android and PCs (GTK4)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/sangaritta/tuxdrop2
+	install = tuxdrop2.install
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	depends = gtk4
+	depends = libadwaita
+	depends = hicolor-icon-theme
+	depends = glibc
+	depends = gcc-libs
+	depends = dbus
+	depends = systemd
+	depends = polkit
+	depends = networkmanager
+	depends = iproute2
+	depends = iputils
+	depends = util-linux
+	optdepends = hostapd: AirDrop on Wi-Fi cards without ad-hoc mode
+	optdepends = bluez: wake nearby iPhones over Bluetooth
+	optdepends = python-nautilus: Send with TuxDrop2 in the GNOME Files menu
+	provides = owly=0.5.0
+	conflicts = owly
+	options = !lto
+	options = !debug
+	source = tuxdrop2-0.1.0.tar.gz::https://github.com/sangaritta/tuxdrop2/archive/refs/tags/v0.1.0.tar.gz
+	source = owly-11293f071eb9f6c376a66eddd142c0dd6d7de634.tar.gz::https://github.com/sangaritta/owly/archive/11293f071eb9f6c376a66eddd142c0dd6d7de634.tar.gz
+	sha256sums = 36adb0bc3e106317be25ffb8f12a64e9550a3af091616997ebcd5c83311510d9
+	sha256sums = 0b61d3128b4eb351ea15b9d016d80cb4f844316a5558e1057ca719bcc0f0dcf4
+
+pkgname = tuxdrop2
