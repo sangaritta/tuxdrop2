@@ -1,70 +1,82 @@
-# TuxDrop2
+# TuxDrop2: AirDrop and LocalSend for Linux
 
-TuxDrop2 is a native GTK4 / libadwaita front end for
-[owly](https://github.com/t4t5/owly), an AirDrop-compatible command-line tool
-for Linux. It is a word game on "Linux" and "AirDrop".
+Send and receive files between Linux and iPhone, Mac, Android, Windows or
+another Linux PC, from one GTK4 / libadwaita app.
 
-- **Send:** right-click a file in Dolphin or Nautilus, pick from a live list of
-  nearby devices (the search stops after 5 minutes), and
-  watch the progress. You can also drop files on the window or use the tray menu.
-- **Receive:** turn on "Receive from nearby devices". Each incoming transfer
-  shows a desktop notification with Accept and Decline buttons.
-- **Tray:** a tray icon on the panel (KDE Plasma shows it natively). Left-click
-  opens the window. The app keeps running in the tray with no window open.
-
-## Wi-Fi trade-off
-
-Owly drives the Wi-Fi radio into AWDL mode to talk AirDrop. On some cards this
-disconnects normal Wi-Fi while the radio is up. The Intel AX210 is one of them:
-`owly doctor` reports exclusive mode for it. TuxDrop2 therefore holds the radio
-only while it is sending or while the receive window is open. When it is idle,
-Wi-Fi is available again. A send or receive window takes Wi-Fi down for as long
-as it runs.
-
-Bluetooth is only touched for the short advert that wakes Apple receivers. The
-"Wake nearby iPhones over Bluetooth" setting turns that off.
-
-## Requirements
-
-- owly built with `owly send --json`. That flag is not in upstream owly yet; the
-  patch is on the `owly-send-json` branch of
-  [sangaritta/owly](https://github.com/sangaritta/owly/tree/owly-send-json).
-  Build it and pass its path to the install script, which keeps a private copy
-  in `~/.local/lib/tuxdrop2/owly`. The packaged `/usr/bin/owly` may not have the
-  flag. `OWLY_BIN` overrides the choice.
-- owlyd running, with its polkit rule, as owly's own README describes.
-- GTK 4.14+, libadwaita 1.6+, and a D-Bus session bus.
-- For the tray icon on GNOME, install the AppIndicator / KStatusNotifierItem
-  extension. Without a tray host, TuxDrop2 runs as a plain window app.
+- **AirDrop** to and from nearby Apple devices, through
+  [owly](https://github.com/t4t5/owly), on supported Wi-Fi cards
+- **LocalSend** to and from any device running
+  [LocalSend](https://localsend.org) on the same network (any Wi-Fi card)
+- Right-click **Send with TuxDrop2** in Dolphin (KDE Plasma) and GNOME Files
+- Accept or Decline incoming transfers from a notification
+- Live list of nearby devices, tray icon, optional start at login
 
 ## Install
 
+### Arch Linux (self-contained: includes owly)
+
+TuxDrop2 is not on the AUR yet. Build the package from this repository
+(needs the `v0.1.0` tag):
+
 ```sh
-sh data/install-desk.sh /path/to/patched/owly
+git clone https://github.com/sangaritta/tuxdrop2
+cd tuxdrop2/packaging/arch
+makepkg -si
 ```
 
-This builds TuxDrop2 and installs it to `~/.local/bin/tuxdrop2`. It also writes:
+It replaces the `owly` package. `python-nautilus` adds the GNOME Files menu entry.
 
-- `~/.local/share/applications/io.github.sangaritta.TuxDrop2.desktop`
-- `~/.local/share/kio/servicemenus/tuxdrop2.desktop` (Dolphin)
-- `~/.local/share/nautilus/scripts/Send with TuxDrop2` (Nautilus)
-- the app icon under `~/.local/share/icons/hicolor/scalable/apps/`
+### Flatpak
 
-Nothing needs root.
+```sh
+packaging/flatpak/build.sh
+flatpak install --user target/flatpak/TuxDrop2.flatpak
+```
 
-## Build
+The Flatpak does LocalSend on its own. AirDrop also needs owlyd, a system
+service, installed on the host.
+
+### From source
+
+Needs Rust, GTK 4.14+ and libadwaita 1.6+.
 
 ```sh
 cargo build --release
-cargo test
 ```
 
-## Credits
+AirDrop needs owly built with `send --json`
+([branch](https://github.com/sangaritta/owly/tree/owly-send-json), proposed
+upstream in [t4t5/owly#168](https://github.com/t4t5/owly/pull/168));
+`sh data/install-desk.sh /path/to/that/owly` installs for your user.
 
-TuxDrop2 does not implement AirDrop. All of the protocol work is owly's, by
-[t4t5](https://github.com/t4t5), under the MIT license. TuxDrop2 only drives the
-`owly` command.
+## Setting up AirDrop
 
-## License
+- Run `owly doctor` to see whether your Wi-Fi card works. See owly's
+  [supported hardware](https://github.com/t4t5/owly#supported-hardware).
+- On the Apple device, set AirDrop to **Everyone for 10 Minutes**.
+- On many cards, including every Intel card owly has tested bar one AX211
+  variant, **Wi-Fi disconnects while AirDrop is in use** and returns afterwards.
+- Tested here with a Mac, both directions. An iPhone did not discover the
+  Linux PC in testing.
 
-MIT. See [LICENSE](LICENSE).
+## Firewall
+
+| Used for | Open |
+|---|---|
+| LocalSend | TCP and UDP 53317 |
+| Receiving over AirDrop | TCP 8771 on `awdl0` |
+
+If the LocalSend app runs on the same PC, the two share port 53317; run one
+of them at a time.
+
+## Troubleshooting
+
+- **Phone not listed (LocalSend):** both devices must be on the same network,
+  and guest Wi-Fi often blocks devices from seeing each other.
+- **No tray icon on GNOME:** install the AppIndicator extension.
+
+## Credits and license
+
+The AirDrop protocol work is [owly](https://github.com/t4t5/owly)'s, by t4t5.
+LocalSend support implements the LocalSend v2 protocol. TuxDrop2 is not
+affiliated with Apple or LocalSend. MIT license, see [LICENSE](LICENSE).

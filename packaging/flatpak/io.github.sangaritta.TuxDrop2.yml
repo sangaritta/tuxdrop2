@@ -1,0 +1,62 @@
+# Builds the .flatpak bundle attached to GitHub releases (see build.sh).
+#
+# The bundle carries the app and the `owly` command. AirDrop also needs owlyd, a
+# root service a Flatpak can't ship: without it on the host, TuxDrop2 offers
+# LocalSend alone.
+id: io.github.sangaritta.TuxDrop2
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: tuxdrop2
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Reading what you send; writing what you receive.
+  - --filesystem=home:ro
+  - --filesystem=xdg-download
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # AirDrop: owlyd, and BlueZ for the advert that wakes iPhones.
+  - --system-talk-name=io.github.t4t5.Owly
+  - --system-talk-name=org.bluez
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  # Lets cargo fetch the crates pinned in Cargo.lock.
+  build-args:
+    - --share=network
+
+modules:
+  - name: owly
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked -p owly-cli
+      - install -Dm755 target/release/owly /app/bin/owly
+      - install -Dm644 LICENSE /app/share/licenses/io.github.sangaritta.TuxDrop2/owly-LICENSE
+    sources:
+      - type: git
+        url: https://github.com/sangaritta/owly.git
+        commit: 11293f071eb9f6c376a66eddd142c0dd6d7de634
+
+  - name: tuxdrop2
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/tuxdrop2 /app/bin/tuxdrop2
+      - sed 's|@TUXDROP2@|tuxdrop2|g' data/io.github.sangaritta.TuxDrop2.desktop.in > app.desktop
+      - install -Dm644 app.desktop /app/share/applications/io.github.sangaritta.TuxDrop2.desktop
+      - install -Dm644 data/io.github.sangaritta.TuxDrop2.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 data/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.sangaritta.TuxDrop2.svg
+      - install -Dm644 data/tuxdrop2-symbolic.svg /app/share/icons/hicolor/symbolic/apps/io.github.sangaritta.TuxDrop2-symbolic.svg
+      - install -Dm644 LICENSE -t /app/share/licenses/io.github.sangaritta.TuxDrop2
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .git
