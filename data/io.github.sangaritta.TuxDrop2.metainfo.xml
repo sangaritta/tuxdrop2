@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sangaritta.TuxDrop2</id>
+  <name>TuxDrop2</name>
+  <summary>Send and receive files with AirDrop and LocalSend</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.sangaritta">
+    <name>BlackMatter Studios</name>
+  </developer>
+  <description>
+    <p>
+      TuxDrop2 shares files between a Linux computer and the phones and computers
+      around it, from one window.
+    </p>
+    <ul>
+      <li>AirDrop to and from nearby Apple devices, on Wi-Fi cards that owly supports</li>
+      <li>LocalSend to and from any device running LocalSend, on the same network</li>
+      <li>A live list of nearby devices</li>
+      <li>Accept or Decline each incoming transfer from a notification</li>
+      <li>A tray icon, and right-click sending from Dolphin and Files</li>
+    </ul>
+    <p>
+      AirDrop needs the owly system service. The Arch package includes it; the
+      Flatpak does not, and offers LocalSend alone where it is missing.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.sangaritta.TuxDrop2.desktop</launchable>
+  <url type="homepage">https://github.com/sangaritta/tuxdrop2</url>
+  <url type="bugtracker">https://github.com/sangaritta/tuxdrop2/issues</url>
+  <url type="vcs-browser">https://github.com/sangaritta/tuxdrop2</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Choosing a nearby device to send to</caption>
+      <image>https://raw.githubusercontent.com/sangaritta/tuxdrop2/main/docs/screenshots/send.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Receiving switches and preferences</caption>
+      <image>https://raw.githubusercontent.com/sangaritta/tuxdrop2/main/docs/screenshots/main.png</image>
+    </screenshot>
+  </screenshots>
+  <keywords>
+    <keyword>airdrop</keyword>
+    <keyword>localsend</keyword>
+    <keyword>file transfer</keyword>
+    <keyword>iphone</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-11">
+      <description><p>First release.</p></description>
+    </release>
+  </releases>
+</component>

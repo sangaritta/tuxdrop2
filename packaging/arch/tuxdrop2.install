@@ -1,0 +1,30 @@
+post_install() {
+  # NetworkManager reads conf.d only at startup or on a reload. `reload conf`
+  # touches no connection.
+  if systemctl is-active --quiet NetworkManager 2>/dev/null; then
+    nmcli general reload conf >/dev/null 2>&1 \
+      || echo "  Could not reload NetworkManager. Run: sudo nmcli general reload conf"
+  fi
+  cat <<'MSG'
+  Open TuxDrop2 from the application menu, or right-click a file.
+  `owly doctor` says whether this Wi-Fi card can do AirDrop.
+  LocalSend works on any network. With a firewall, allow TCP and UDP 53317,
+  and TCP 8771 on awdl0 for receiving over AirDrop.
+MSG
+}
+
+post_upgrade() {
+  if systemctl is-active --quiet NetworkManager 2>/dev/null; then
+    nmcli general reload conf >/dev/null 2>&1 || true
+  fi
+  # Restart owlyd only when it has no session, so an upgrade ends no transfer.
+  if [ "$(busctl get-property io.github.t4t5.Owly /io/github/t4t5/Owly \
+      io.github.t4t5.Owly.Radio1 State 2>/dev/null)" = 's "idle"' ]; then
+    systemctl try-restart owlyd.service || true
+  fi
+}
+
+pre_remove() {
+  # Gives Wi-Fi back if a session is up.
+  systemctl stop owlyd.service 2>/dev/null || true
+}

@@ -1,0 +1,77 @@
+# Maintainer: BlackMatter Studios <69426963+sangaritta@users.noreply.github.com>
+
+# TuxDrop2 and everything it needs for AirDrop: the app, plus owly's radio
+# service and command, built from the branch that adds `owly send --json`
+# (https://github.com/t4t5/owly/pull/168).
+pkgname=tuxdrop2
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="AirDrop and LocalSend for Linux: send and receive files with iPhone, Mac, Android and PCs (GTK4)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/sangaritta/tuxdrop2"
+license=('MIT')
+depends=('gtk4' 'libadwaita' 'hicolor-icon-theme' 'glibc' 'gcc-libs' 'dbus' 'systemd'
+         'polkit' 'networkmanager' 'iproute2' 'iputils' 'util-linux')
+optdepends=('hostapd: AirDrop on Wi-Fi cards without ad-hoc mode'
+            'bluez: wake nearby iPhones over Bluetooth'
+            'python-nautilus: Send with TuxDrop2 in the GNOME Files menu')
+makedepends=('cargo')
+_owlyver=0.5.0
+_owlycommit=11293f071eb9f6c376a66eddd142c0dd6d7de634
+provides=("owly=${_owlyver}")
+conflicts=('owly')
+options=('!lto' '!debug')
+install="${pkgname}.install"
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
+        "owly-${_owlycommit}.tar.gz::https://github.com/sangaritta/owly/archive/${_owlycommit}.tar.gz")
+sha256sums=('SKIP'
+            'SKIP')
+
+_app() { echo "${srcdir}/${pkgname}-${pkgver}"; }
+_owly() { echo "${srcdir}/owly-${_owlycommit}"; }
+
+_cargo_env() {
+  export CARGO_HOME="${srcdir}/cargo-home"
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${srcdir}=/usr/src/debug/${pkgname}"
+}
+
+prepare() {
+  _cargo_env
+  local tree
+  for tree in "$(_app)" "$(_owly)"; do
+    cargo fetch --locked --manifest-path "${tree}/Cargo.toml" \
+      --target "$(rustc -vV | sed -n 's/^host: //p')"
+  done
+}
+
+build() {
+  _cargo_env
+  cd "$(_app)"
+  CARGO_TARGET_DIR="${srcdir}/target" cargo build --frozen --release
+  cd "$(_owly)"
+  CARGO_TARGET_DIR="${srcdir}/target-owly" cargo build --frozen --release -p owlyd -p owly-cli
+}
+
+check() {
+  _cargo_env
+  cd "$(_app)"
+  CARGO_TARGET_DIR="${srcdir}/target" cargo test --frozen --release
+}
+
+package() {
+  DESTDIR="${pkgdir}" TARGET="${srcdir}/target-owly" "$(_owly)/packaging/install.sh" owly
+
+  cd "$(_app)"
+  local id=io.github.sangaritta.TuxDrop2 share="${pkgdir}/usr/share"
+  install -Dm755 "${srcdir}/target/release/tuxdrop2" "${pkgdir}/usr/bin/tuxdrop2"
+
+  install -Dm644 /dev/stdin "${share}/applications/${id}.desktop" \
+    < <(sed 's|@TUXDROP2@|/usr/bin/tuxdrop2|g' "data/${id}.desktop.in")
+  install -Dm755 /dev/stdin "${share}/kio/servicemenus/tuxdrop2.desktop" \
+    < <(sed 's|@TUXDROP2@|/usr/bin/tuxdrop2|g' data/tuxdrop2-servicemenu.desktop.in)
+  install -Dm644 data/nautilus-tuxdrop2.py "${share}/nautilus-python/extensions/tuxdrop2.py"
+  install -Dm644 "data/${id}.metainfo.xml" "${share}/metainfo/${id}.metainfo.xml"
+  install -Dm644 data/icon.svg "${share}/icons/hicolor/scalable/apps/${id}.svg"
+  install -Dm644 data/tuxdrop2-symbolic.svg "${share}/icons/hicolor/symbolic/apps/${id}-symbolic.svg"
+  install -Dm644 LICENSE "${share}/licenses/${pkgname}/LICENSE"
+}

@@ -363,6 +363,25 @@ fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     group.add(&receive_row);
     group.add(&ble_row);
     group.add(&dir_row);
+    // A Flatpak can't write the session's autostart folder.
+    if !owly::sandboxed() {
+        let login_row = adw::SwitchRow::builder()
+            .title("Start at login")
+            .subtitle("Waits in the tray, without opening a window")
+            .active(settings::starts_at_login())
+            .build();
+        let shell = shell.clone();
+        login_row.connect_active_notify(move |row| {
+            if row.is_active() == settings::starts_at_login() {
+                return;
+            }
+            if let Err(err) = settings::set_start_at_login(row.is_active()) {
+                shell.toast(&format!("Couldn't change that: {err}"));
+                row.set_active(settings::starts_at_login());
+            }
+        });
+        group.add(&login_row);
+    }
 
     let clamp = adw::Clamp::builder()
         .maximum_size(440)

@@ -2,7 +2,8 @@
 Type=Application
 Name=TuxDrop2
 GenericName=File Sharing
-Comment=Send files to and receive files from nearby Apple devices
+Comment=Send and receive files with AirDrop and LocalSend
+Keywords=airdrop;localsend;share;transfer;iphone;mac;
 Exec=@TUXDROP2@ %F
 Icon=io.github.sangaritta.TuxDrop2
 Terminal=false

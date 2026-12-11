@@ -41,6 +41,39 @@ fn choose_download_dir(xdg: Option<PathBuf>, home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join("Downloads"))
 }
 
+/// Present when TuxDrop2 should start in the tray at login.
+fn autostart_path() -> PathBuf {
+    glib::user_config_dir()
+        .join("autostart")
+        .join("io.github.sangaritta.TuxDrop2.desktop")
+}
+
+pub fn starts_at_login() -> bool {
+    autostart_path().is_file()
+}
+
+pub fn set_start_at_login(on: bool) -> io::Result<()> {
+    let path = autostart_path();
+    if !on {
+        return match std::fs::remove_file(path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        };
+    }
+    let exe = std::env::current_exe()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, autostart_entry(&exe))
+}
+
+fn autostart_entry(exe: &Path) -> String {
+    // Quoted, so a path with spaces stays one argument.
+    let exec = format!("\"{}\"", exe.display());
+    include_str!("../data/io.github.sangaritta.TuxDrop2.autostart.desktop")
+        .replace("@TUXDROP2@", &exec)
+}
+
 fn path() -> PathBuf {
     glib::user_config_dir()
         .join("tuxdrop2")
@@ -93,5 +126,11 @@ mod tests {
         assert_eq!(pick(Some("/home/x/")), home.join("Downloads"));
         assert_eq!(pick(None), home.join("Downloads"));
         assert_eq!(pick(Some("/data/in")), PathBuf::from("/data/in"));
+    }
+
+    #[test]
+    fn the_autostart_entry_runs_this_program_in_the_background() {
+        let entry = autostart_entry(Path::new("/opt/my apps/tuxdrop2"));
+        assert!(entry.contains("Exec=\"/opt/my apps/tuxdrop2\" --gapplication-service\n"));
     }
 }
