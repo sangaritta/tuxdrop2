@@ -8,4 +8,4 @@ X-KDE-Priority=TopLevel
 [Desktop Action sendWithTuxdrop]
 Name=Send with TuxDrop
 Icon=document-send
-Exec=env OWLY_BIN=@OWLY_BIN@ tuxdrop %F
+Exec=@TUXDROP@ %F

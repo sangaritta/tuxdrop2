@@ -1,7 +1,7 @@
 //! User preferences, kept in `~/.config/tuxdrop/settings.ini`.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gtk4::glib::{self, KeyFile, KeyFileFlags};
 
@@ -25,8 +25,17 @@ impl Default for Settings {
 }
 
 fn default_download_dir() -> PathBuf {
-    glib::user_special_dir(glib::UserDirectory::Downloads)
-        .unwrap_or_else(|| glib::home_dir().join("Downloads"))
+    choose_download_dir(
+        glib::user_special_dir(glib::UserDirectory::Downloads),
+        &glib::home_dir(),
+    )
+}
+
+/// xdg-user-dirs points a disabled folder at the home directory itself. Treat
+/// that as unset, so received files don't land loose in the home directory.
+fn choose_download_dir(xdg: Option<PathBuf>, home: &Path) -> PathBuf {
+    xdg.filter(|dir| dir != home)
+        .unwrap_or_else(|| home.join("Downloads"))
 }
 
 fn path() -> PathBuf {
@@ -61,5 +70,19 @@ impl Settings {
         }
         file.save_to_file(&path)
             .map_err(|err| io::Error::other(err.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_folder_set_to_home_counts_as_unset() {
+        let home = Path::new("/home/x");
+        let pick = |xdg: Option<&str>| choose_download_dir(xdg.map(PathBuf::from), home);
+        assert_eq!(pick(Some("/home/x/")), home.join("Downloads"));
+        assert_eq!(pick(None), home.join("Downloads"));
+        assert_eq!(pick(Some("/data/in")), PathBuf::from("/data/in"));
     }
 }

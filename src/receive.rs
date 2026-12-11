@@ -71,6 +71,8 @@ pub fn start(shell: &Rc<Shell>, on_end: Rc<dyn Fn()>) {
         };
 
         let dir = shell.settings.borrow().download_dir.clone();
+        // A missing folder would fail the first transfer; owly reports that.
+        let _ = std::fs::create_dir_all(&dir);
         let (handle, rx) = match owly::spawn_with(&shell.bin, &owly::receive_args(&dir)) {
             Ok(child) => child,
             Err(err) => {

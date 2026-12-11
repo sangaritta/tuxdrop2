@@ -136,19 +136,24 @@ impl Radio {
             // Keeps the control handle (and the child's stdin) alive for as long
             // as the process runs.
             let _handle = handle;
+            // owly says why it failed on stderr; show that, not only the status.
+            let mut said = None;
             while let Ok(message) = rx.recv().await {
                 match message {
                     Message::Event(Event::Ready) => radio.mark_up(),
                     Message::Exited(code) => {
-                        radio.mark_exited(code);
+                        radio.mark_exited(code, said);
                         return;
                     }
-                    Message::Diagnostic(line) => eprintln!("owly radio: {line}"),
+                    Message::Diagnostic(line) => {
+                        eprintln!("owly radio: {line}");
+                        said = Some(line);
+                    }
                     Message::Malformed(line) => eprintln!("owly radio (unparsed): {line}"),
                     Message::Event(_) => {}
                 }
             }
-            radio.mark_exited(None);
+            radio.mark_exited(None, None);
         });
         Ok(())
     }
@@ -163,12 +168,15 @@ impl Radio {
         }
     }
 
-    fn mark_exited(&self, code: Option<i32>) {
-        let reason = match code {
+    fn mark_exited(&self, code: Option<i32>, said: Option<String>) {
+        let mut reason = match code {
             Some(0) => "The radio turned off.".to_owned(),
             Some(status) => format!("owly radio exited with status {status}."),
             None => "owly radio was stopped by a signal.".to_owned(),
         };
+        if let (Some(said), true) = (said, code != Some(0)) {
+            reason = format!("{reason}\n{said}");
+        }
         let (restart, notify_down) = {
             let mut inner = self.inner.borrow_mut();
             let previous = inner.state;

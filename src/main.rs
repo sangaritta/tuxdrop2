@@ -48,6 +48,7 @@ impl Shell {
             let notification = gio::Notification::new("Owly radio stopped");
             notification.set_body(Some(&reason));
             radio_app.send_notification(Some("radio-down"), &notification);
+            radio_app.activate_action("radio-down", None);
         });
         Rc::new(Self {
             app: app.clone(),
@@ -136,6 +137,14 @@ fn register_actions(shell: &Rc<Shell>) {
         });
     }
     app.add_action(&show);
+
+    // Without the radio a receive window is dead, so end it and reset the switch.
+    let radio_down = gio::SimpleAction::new("radio-down", None);
+    {
+        let shell = shell.clone();
+        radio_down.connect_activate(move |_, _| receive::stop(&shell));
+    }
+    app.add_action(&radio_down);
 
     for (name, accept) in [("transfer-accept", true), ("transfer-decline", false)] {
         let action = gio::SimpleAction::new(name, Some(glib::VariantTy::UINT64));

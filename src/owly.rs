@@ -18,12 +18,24 @@ use serde_json::{json, Value};
 /// while the packaged version doesn't have it yet.
 pub const BINARY_ENV: &str = "OWLY_BIN";
 
-/// The binary to run: `$OWLY_BIN` when set, otherwise `owly` from `$PATH`.
+/// The install script puts the patched build here, under `$HOME`. It must not
+/// depend on the environment: autostart, the file manager and notifications all
+/// reach one process, with whatever environment it was first started with.
+const PRIVATE_BINARY: &str = ".local/lib/tuxdrop/owly";
+
+/// The binary to run: `$OWLY_BIN`, else TuxDrop's private copy, else `owly`
+/// from `$PATH`.
 pub fn binary() -> PathBuf {
-    std::env::var_os(BINARY_ENV)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("owly"))
+    choose_binary(std::env::var_os(BINARY_ENV), std::env::var_os("HOME"))
+}
+
+fn choose_binary(overridden: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    if let Some(path) = overridden.filter(|value| !value.is_empty()) {
+        return path.into();
+    }
+    home.map(|home| Path::new(&home).join(PRIVATE_BINARY))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "owly".into())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -348,6 +360,22 @@ mod tests {
 
     fn event(line: &str) -> Event {
         parse_line(line).unwrap().expect("known event")
+    }
+
+    #[test]
+    fn the_private_copy_wins_over_path_but_not_over_the_override() {
+        let home = scratch("binary");
+        let owly = |overridden: Option<&str>| {
+            choose_binary(overridden.map(Into::into), Some(home.clone().into()))
+        };
+        assert_eq!(owly(None), PathBuf::from("owly"));
+        let private = home.join(PRIVATE_BINARY);
+        fs::create_dir_all(private.parent().unwrap()).unwrap();
+        fs::write(&private, "").unwrap();
+        assert_eq!(owly(None), private);
+        assert_eq!(owly(Some("")), private);
+        assert_eq!(owly(Some("/x/owly")), PathBuf::from("/x/owly"));
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

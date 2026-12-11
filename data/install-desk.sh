@@ -3,9 +3,9 @@
 #
 #   data/install-desk.sh [/path/to/owly]
 #
-# The path is the owly binary with `send --json` (default: owly on PATH).
-# The system /usr/bin/owly on some installs lacks --json, so pass the patched
-# build explicitly.
+# The path is an owly binary with `send --json` (default: owly on PATH). The
+# packaged /usr/bin/owly may lack --json, so pass the patched build. It is
+# copied to ~/.local/lib/tuxdrop/owly, which TuxDrop prefers over PATH.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -15,7 +15,14 @@ case $owly_bin in
     *) owly_bin=$(command -v "$owly_bin") || { echo "owly not found: $1" >&2; exit 1; } ;;
 esac
 
+"$owly_bin" send --help | grep -q -- --json || {
+    echo "$owly_bin has no 'send --json'; pass a patched build (see README)" >&2
+    exit 1
+}
+
 prefix=$HOME/.local
+tuxdrop=$prefix/bin/tuxdrop
+private=$prefix/lib/tuxdrop
 apps=$prefix/share/applications
 icons=$prefix/share/icons/hicolor/scalable/apps
 symbolic=$prefix/share/icons/hicolor/symbolic/apps
@@ -26,24 +33,28 @@ cargo install --path "$here/.." --root "$prefix" --locked
 
 mkdir -p "$apps" "$icons" "$servicemenus" "$nautilus"
 
-# Filling the placeholder: a path with `|` or `&` would break sed, so reject it.
-case $owly_bin in
-    *[\|\&]*) echo "owly path may not contain | or &" >&2; exit 1 ;;
-esac
-sed "s|@OWLY_BIN@|$owly_bin|g" "$here/dev.tuxdrop.App.desktop.in" > "$apps/dev.tuxdrop.App.desktop"
+mkdir -p "$private"
+[ "$owly_bin" -ef "$private/owly" ] || install -m 755 "$owly_bin" "$private/owly"
 
-sed "s|@OWLY_BIN@|$owly_bin|g" "$here/tuxdrop-servicemenu.desktop.in" \
+# Filling the placeholder: a path with these characters would break sed or Exec.
+case $tuxdrop in
+    *[\|\&\ ]*) echo "install path may not contain spaces, | or &" >&2; exit 1 ;;
+esac
+sed "s|@TUXDROP@|$tuxdrop|g" "$here/dev.tuxdrop.App.desktop.in" > "$apps/dev.tuxdrop.App.desktop"
+
+sed "s|@TUXDROP@|$tuxdrop|g" "$here/tuxdrop-servicemenu.desktop.in" \
     > "$servicemenus/tuxdrop.desktop"
 chmod +x "$servicemenus/tuxdrop.desktop"
 
-sed "s|@OWLY_BIN@|$owly_bin|g" "$here/send-with-tuxdrop.nautilus.in" \
+sed "s|@TUXDROP@|$tuxdrop|g" "$here/send-with-tuxdrop.nautilus.in" \
     > "$nautilus/Send with TuxDrop"
 chmod +x "$nautilus/Send with TuxDrop"
 
 # Starts in the background at login: the tray icon shows, no window opens.
 autostart=$HOME/.config/autostart
 mkdir -p "$autostart"
-cp "$here/dev.tuxdrop.App.autostart.desktop" "$autostart/dev.tuxdrop.App.desktop"
+sed "s|@TUXDROP@|$tuxdrop|g" "$here/dev.tuxdrop.App.autostart.desktop" \
+    > "$autostart/dev.tuxdrop.App.desktop"
 
 mkdir -p "$symbolic"
 cp "$here/icon.svg" "$icons/dev.tuxdrop.App.svg"
@@ -53,9 +64,9 @@ command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t 
 
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 command -v desktop-file-validate >/dev/null 2>&1 && desktop-file-validate \
-    "$apps/dev.tuxdrop.App.desktop" "$servicemenus/tuxdrop.desktop" || true
+    "$apps/dev.tuxdrop.App.desktop" || true
 
 echo "Installed. Service menu: $servicemenus/tuxdrop.desktop"
 echo "Nautilus script: $nautilus/Send with TuxDrop"
 echo "Autostart: $autostart/dev.tuxdrop.App.desktop"
-echo "Owly binary: $owly_bin"
+echo "Owly binary: $private/owly (copied from $owly_bin)"

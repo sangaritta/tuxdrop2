@@ -6,4 +6,4 @@ IFS='
 '
 set -- $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS
 [ "$#" -gt 0 ] || exit 0
-exec env OWLY_BIN=@OWLY_BIN@ tuxdrop "$@"
+exec "@TUXDROP@" "$@"

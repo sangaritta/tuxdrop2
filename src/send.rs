@@ -12,7 +12,7 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 use crate::owly::{self, Device, Event, Handle, Message};
-use crate::radio::{Lease, SEND_SECONDS};
+use crate::radio::{self, Lease, SEND_SECONDS};
 use crate::Shell;
 
 /// How long one device search lasts.
@@ -254,7 +254,9 @@ impl Window {
 
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let needs_radio = this.state.borrow().lease.is_none();
+            // A lease outlives the radio when its time limit runs out.
+            let needs_radio =
+                this.state.borrow().lease.is_none() || this.shell.radio.state() != radio::State::Up;
             if needs_radio {
                 let radio = this.shell.radio.clone();
                 match radio.acquire(SEND_SECONDS).await {

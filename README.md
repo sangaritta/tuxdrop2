@@ -28,8 +28,9 @@ Bluetooth is only touched for the short advert that wakes Apple receivers. The
 - owly built with `owly send --json`. That flag is not in upstream owly yet; the
   patch is on the `owly-send-json` branch of
   [sangaritta/owly](https://github.com/sangaritta/owly/tree/owly-send-json).
-  Build it, then point TuxDrop at the binary with `OWLY_BIN` (or pass its path
-  to the install script). The system `/usr/bin/owly` may not have the flag.
+  Build it and pass its path to the install script, which keeps a private copy
+  in `~/.local/lib/tuxdrop/owly`. The packaged `/usr/bin/owly` may not have the
+  flag. `OWLY_BIN` overrides the choice.
 - owlyd running, with its polkit rule, as owly's own README describes.
 - GTK 4.14+, libadwaita 1.6+, and a D-Bus session bus.
 - For the tray icon on GNOME, install the AppIndicator / KStatusNotifierItem
@@ -48,7 +49,7 @@ This builds TuxDrop and installs it to `~/.local/bin/tuxdrop`. It also writes:
 - `~/.local/share/nautilus/scripts/Send with TuxDrop` (Nautilus)
 - the app icon under `~/.local/share/icons/hicolor/scalable/apps/`
 
-Nothing needs root. Make sure `~/.local/bin` is on your `PATH`.
+Nothing needs root.
 
 ## Build
 
