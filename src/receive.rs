@@ -120,7 +120,7 @@ pub fn stop(shell: &Shell) {
 pub fn answer(shell: &Shell, id: u64, accept: bool) {
     if let Some(active) = shell.receive.active.borrow_mut().as_mut() {
         if let Err(err) = active.handle.answer(id, accept) {
-            eprintln!("tuxdrop: couldn't answer request {id}: {err}");
+            eprintln!("tuxdrop2: couldn't answer request {id}: {err}");
         }
     }
     shell.app.withdraw_notification(&request_id(id));

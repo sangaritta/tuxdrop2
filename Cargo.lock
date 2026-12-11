@@ -1085,7 +1085,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "tuxdrop"
+name = "tuxdrop2"
 version = "0.1.0"
 dependencies = [
  "async-channel",

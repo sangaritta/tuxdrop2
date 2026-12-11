@@ -1,4 +1,4 @@
-//! User preferences, kept in `~/.config/tuxdrop/settings.ini`.
+//! User preferences, kept in `~/.config/tuxdrop2/settings.ini`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,7 +39,7 @@ fn choose_download_dir(xdg: Option<PathBuf>, home: &Path) -> PathBuf {
 }
 
 fn path() -> PathBuf {
-    glib::user_config_dir().join("tuxdrop").join("settings.ini")
+    glib::user_config_dir().join("tuxdrop2").join("settings.ini")
 }
 
 impl Settings {

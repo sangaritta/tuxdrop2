@@ -1,4 +1,4 @@
-//! TuxDrop: a native front end for owly's AirDrop-compatible sending and
+//! TuxDrop2: a native front end for owly's AirDrop-compatible sending and
 //! receiving. Right-click in the file manager, or drop files on the window.
 
 mod nearby;
@@ -21,7 +21,7 @@ use libadwaita::prelude::*;
 use crate::radio::Radio;
 use crate::settings::Settings;
 
-const APP_ID: &str = "dev.tuxdrop.App";
+const APP_ID: &str = "io.github.sangaritta.TuxDrop2";
 
 /// State shared by every window and callback. Lives on the main thread only.
 pub struct Shell {
@@ -165,7 +165,7 @@ fn register_actions(shell: &Rc<Shell>) {
                 let launched =
                     gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>);
                 if let Err(err) = launched {
-                    eprintln!("tuxdrop: couldn't open {uri}: {err}");
+                    eprintln!("tuxdrop2: couldn't open {uri}: {err}");
                 }
             }
         });
@@ -233,7 +233,7 @@ fn pick_files(shell: &Rc<Shell>, win: &adw::ApplicationWindow) {
 fn build_main(shell: &Rc<Shell>) -> adw::ApplicationWindow {
     let win = adw::ApplicationWindow::builder()
         .application(&shell.app)
-        .title("TuxDrop")
+        .title("TuxDrop2")
         .default_width(440)
         .default_height(600)
         .build();

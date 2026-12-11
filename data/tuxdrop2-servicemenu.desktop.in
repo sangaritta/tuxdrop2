@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+Name=TuxDrop2
+MimeType=all/all;
+Actions=sendWithTuxdrop2;
+X-KDE-Priority=TopLevel
+
+[Desktop Action sendWithTuxdrop2]
+Name=Send with TuxDrop2
+Icon=document-send
+Exec=@TUXDROP2@ %F

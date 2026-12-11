@@ -89,7 +89,7 @@ pub fn present(shell: &Rc<Shell>, files: Vec<PathBuf>) {
 fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
     let win = adw::Window::builder()
         .application(&shell.app)
-        .title("Send with TuxDrop")
+        .title("Send with TuxDrop2")
         .default_width(420)
         .default_height(520)
         .build();

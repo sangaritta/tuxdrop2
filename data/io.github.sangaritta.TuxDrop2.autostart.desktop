@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TuxDrop2
+Comment=Start TuxDrop2 in the tray at login
+Exec=@TUXDROP2@ --gapplication-service
+Icon=io.github.sangaritta.TuxDrop2
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

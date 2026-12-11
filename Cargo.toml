@@ -1,10 +1,10 @@
 [package]
-name = "tuxdrop"
+name = "tuxdrop2"
 version = "0.1.0"
 edition = "2021"
 description = "Native GTK4 front end for owly: send and receive AirDrop files from Linux"
 license = "MIT"
-repository = "https://github.com/sangaritta/tuxdrop"
+repository = "https://github.com/sangaritta/tuxdrop2"
 publish = false
 
 [dependencies]

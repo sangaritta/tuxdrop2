@@ -21,9 +21,9 @@ pub const BINARY_ENV: &str = "OWLY_BIN";
 /// The install script puts the patched build here, under `$HOME`. It must not
 /// depend on the environment: autostart, the file manager and notifications all
 /// reach one process, with whatever environment it was first started with.
-const PRIVATE_BINARY: &str = ".local/lib/tuxdrop/owly";
+const PRIVATE_BINARY: &str = ".local/lib/tuxdrop2/owly";
 
-/// The binary to run: `$OWLY_BIN`, else TuxDrop's private copy, else `owly`
+/// The binary to run: `$OWLY_BIN`, else TuxDrop2's private copy, else `owly`
 /// from `$PATH`.
 pub fn binary() -> PathBuf {
     choose_binary(std::env::var_os(BINARY_ENV), std::env::var_os("HOME"))
@@ -501,7 +501,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tuxdrop-test-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("tuxdrop2-test-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

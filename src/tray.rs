@@ -1,4 +1,4 @@
-//! Tray icon (StatusNotifierItem), so TuxDrop sits on the panel and keeps
+//! Tray icon (StatusNotifierItem), so TuxDrop2 sits on the panel and keeps
 //! running with its window closed. KDE Plasma shows it natively. GNOME needs
 //! the AppIndicator extension for it to appear.
 //!
@@ -34,12 +34,12 @@ impl ksni::Tray for Tray {
     }
 
     fn title(&self) -> String {
-        "TuxDrop".into()
+        "TuxDrop2".into()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         // Send the pixels, not a theme name: a panel that was already running
-        // when TuxDrop was installed cannot look the new name up.
+        // when TuxDrop2 was installed cannot look the new name up.
         vec![ksni::Icon {
             width: 64,
             height: 64,
@@ -54,7 +54,7 @@ impl ksni::Tray for Tray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         vec![
             StandardItem {
-                label: "Open TuxDrop".into(),
+                label: "Open TuxDrop2".into(),
                 icon_name: "window-new".into(),
                 activate: Box::new(|tray: &mut Tray| tray.send(Command::Show)),
                 ..Default::default()
@@ -87,7 +87,7 @@ pub fn start(commands: Sender<Command>) -> Option<ksni::blocking::Handle<Tray>> 
     match tray.assume_sni_available(true).spawn() {
         Ok(handle) => Some(handle),
         Err(err) => {
-            eprintln!("tuxdrop: no system tray available: {err}");
+            eprintln!("tuxdrop2: no system tray available: {err}");
             None
         }
     }
