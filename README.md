@@ -22,8 +22,16 @@ another Linux PC, from one GTK4 / libadwaita app.
 
 ### Arch Linux (self-contained: includes owly)
 
-TuxDrop2 is not on the AUR yet. Build the package from this repository
-(needs the `v0.1.0` tag):
+Download the package from the
+[latest release](https://github.com/sangaritta/tuxdrop2/releases/latest) and
+install it (x86_64):
+
+```sh
+curl -LO https://github.com/sangaritta/tuxdrop2/releases/download/v0.1.0/tuxdrop2-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./tuxdrop2-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Or build it yourself. TuxDrop2 is not on the AUR yet.
 
 ```sh
 git clone https://github.com/sangaritta/tuxdrop2
@@ -33,15 +41,15 @@ makepkg -si
 
 It replaces the `owly` package. `python-nautilus` adds the GNOME Files menu entry.
 
-### Flatpak
+### Flatpak (any distribution)
 
 ```sh
-packaging/flatpak/build.sh
-flatpak install --user target/flatpak/TuxDrop2.flatpak
+curl -LO https://github.com/sangaritta/tuxdrop2/releases/download/v0.1.0/TuxDrop2.flatpak
+flatpak install --user ./TuxDrop2.flatpak
 ```
 
-The Flatpak does LocalSend on its own. AirDrop also needs owlyd, a system
-service, installed on the host.
+The Flatpak does LocalSend on its own. AirDrop also needs owlyd, owly's system
+service, installed on the host. The Flatpak is not on Flathub.
 
 ### From source
 
