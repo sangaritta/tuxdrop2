@@ -1,6 +1,7 @@
 //! TuxDrop: a native front end for owly's AirDrop-compatible sending and
 //! receiving. Right-click in the file manager, or drop files on the window.
 
+mod nearby;
 mod owly;
 mod radio;
 mod receive;

@@ -4,7 +4,8 @@ TuxDrop is a native GTK4 / libadwaita front end for
 [owly](https://github.com/t4t5/owly), an AirDrop-compatible command-line tool
 for Linux. It is a word game on "Linux" and "AirDrop".
 
-- **Send:** right-click a file in Dolphin or Nautilus, pick a nearby device, and
+- **Send:** right-click a file in Dolphin or Nautilus, pick from a live list of
+  nearby devices (the search stops after 5 minutes), and
   watch the progress. You can also drop files on the window or use the tray menu.
 - **Receive:** turn on "Receive from nearby devices". Each incoming transfer
   shows a desktop notification with Accept and Decline buttons.

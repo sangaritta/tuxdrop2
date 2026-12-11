@@ -1,22 +1,30 @@
 //! The send window. It holds the radio while it looks for nearby devices and
-//! while the files go out, then releases it so Wi-Fi comes back.
+//! while the files go out, then releases it so Wi-Fi comes back. The device
+//! list updates live; the search gives up after `SEARCH_SECONDS`.
 
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
+use crate::nearby::{Nearby, Seen};
 use crate::owly::{self, Device, Event, Handle, Message};
-use crate::radio::{self, Lease, SEND_SECONDS};
+use crate::radio::{self, Lease, SEARCH_SECONDS, SEND_SECONDS};
 use crate::Shell;
 
-/// How long one device search lasts.
-const SCAN_SECONDS: u64 = 10;
+/// How long one round of the search lasts.
+const ROUND_SECONDS: u64 = 10;
+/// Keeps a browse that exits at once from being restarted in a tight loop.
+const ROUND_PAUSE: Duration = Duration::from_millis(500);
+
+const EMPTY_SEARCHING: &str =
+    "No devices yet. On the other device, open AirDrop and choose \u{201C}Everyone for 10 Minutes\u{201D}.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -31,7 +39,11 @@ struct State {
     mode: Mode,
     child: Option<Handle>,
     lease: Option<Lease>,
-    devices: Vec<Device>,
+    devices: Nearby,
+    /// Identifies the current search, so an old one's timer does nothing.
+    search: u64,
+    /// The current search has not been stopped or timed out.
+    searching: bool,
     target: Option<Device>,
     /// A terminal result (delivered, declined, failed) has been shown.
     finished: bool,
@@ -105,9 +117,7 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
     list.add_css_class("boxed-list");
     list.set_selection_mode(gtk4::SelectionMode::None);
 
-    let empty = gtk4::Label::new(Some(
-        "No devices found. On the other device, open AirDrop and choose \u{201C}Everyone for 10 Minutes\u{201D}, then search again.",
-    ));
+    let empty = gtk4::Label::new(None);
     empty.add_css_class("dim-label");
     empty.set_wrap(true);
     empty.set_justify(gtk4::Justification::Center);
@@ -193,7 +203,9 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
             mode: Mode::Idle,
             child: None,
             lease: None,
-            devices: Vec::new(),
+            devices: Nearby::default(),
+            search: 0,
+            searching: false,
             target: None,
             finished: false,
             cancelled: false,
@@ -243,7 +255,8 @@ fn build(shell: &Rc<Shell>, files: Vec<PathBuf>) -> Rc<Window> {
 }
 
 impl Window {
-    /// Gets the radio if needed, then searches for devices.
+    /// Starts a new search with an empty list. It runs round after round until
+    /// a device is picked, the window closes, or `SEARCH_SECONDS` pass.
     fn scan(self: &Rc<Self>) {
         self.stack.set_visible_child_name("devices");
         self.refresh.set_sensitive(false);
@@ -252,8 +265,29 @@ impl Window {
         self.summary.set_label(&describe_files(&self.files));
         self.clear_devices();
 
+        let search = {
+            let mut st = self.state.borrow_mut();
+            st.search += 1;
+            st.searching = true;
+            st.search
+        };
+        let this = self.clone();
+        glib::timeout_add_seconds_local_once(SEARCH_SECONDS, move || this.time_out(search));
+        self.round(search);
+    }
+
+    fn is_searching(&self, search: u64) -> bool {
+        let st = self.state.borrow();
+        st.searching && st.search == search && !st.closed
+    }
+
+    /// One `owly browse` run, turning the radio on first if needed.
+    fn round(self: &Rc<Self>, search: u64) {
         let this = self.clone();
         glib::spawn_future_local(async move {
+            if !this.is_searching(search) {
+                return;
+            }
             // A lease outlives the radio when its time limit runs out.
             let needs_radio =
                 this.state.borrow().lease.is_none() || this.shell.radio.state() != radio::State::Up;
@@ -261,31 +295,91 @@ impl Window {
                 let radio = this.shell.radio.clone();
                 match radio.acquire(SEND_SECONDS).await {
                     Ok(lease) => {
-                        let mut st = this.state.borrow_mut();
-                        if st.closed {
-                            drop(lease);
+                        // The window may have closed or timed out meanwhile.
+                        if !this.is_searching(search) {
                             return;
                         }
-                        st.lease = Some(lease);
+                        this.state.borrow_mut().lease = Some(lease);
                     }
                     Err(err) => {
-                        this.show_result(
-                            "dialog-error-symbolic",
-                            "Couldn't turn on the radio",
-                            &err,
-                        );
+                        if this.is_searching(search) {
+                            this.state.borrow_mut().searching = false;
+                            this.show_result(
+                                "dialog-error-symbolic",
+                                "Couldn't turn on the radio",
+                                &err,
+                            );
+                        }
                         return;
                     }
                 }
             }
-            if this.state.borrow().closed {
-                return;
-            }
             let ble = this.shell.settings.borrow().ble;
-            if let Err(err) = this.spawn(&owly::browse_args(SCAN_SECONDS, ble), Mode::Scanning) {
-                this.show_result("dialog-error-symbolic", "Couldn't search", &err);
+            if let Err(err) = this.spawn(&owly::browse_args(ROUND_SECONDS, ble), Mode::Scanning) {
+                this.search_failed(&err);
             }
         });
+    }
+
+    /// Drops the devices that went quiet and goes again.
+    fn round_ended(self: &Rc<Self>) {
+        let (gone, empty, search) = {
+            let mut st = self.state.borrow_mut();
+            let gone = st.devices.end_round();
+            (gone, st.devices.is_empty(), st.search)
+        };
+        for row in gone {
+            if let Some(row) = i32::try_from(row)
+                .ok()
+                .and_then(|row| self.list.row_at_index(row))
+            {
+                self.list.remove(&row);
+            }
+        }
+        self.empty.set_label(EMPTY_SEARCHING);
+        self.empty.set_visible(empty);
+        let this = self.clone();
+        glib::timeout_add_local_once(ROUND_PAUSE, move || this.round(search));
+    }
+
+    fn search_failed(self: &Rc<Self>, reason: &str) {
+        let lease = self.stop_searching();
+        drop(lease);
+        self.show_result("dialog-error-symbolic", "Couldn't search", reason);
+    }
+
+    /// Ends the search and hands back the radio hold for the caller to drop.
+    fn stop_searching(&self) -> Option<Lease> {
+        let mut st = self.state.borrow_mut();
+        st.searching = false;
+        if st.mode == Mode::Scanning {
+            st.mode = Mode::Idle;
+            // The child's remaining messages are stale now.
+            st.gen += 1;
+            if let Some(child) = st.child.take() {
+                let _ = child.terminate();
+            }
+        }
+        st.lease.take()
+    }
+
+    /// Gives the radio back after a long search, so a forgotten window doesn't
+    /// keep Wi-Fi off. The list goes too: its devices can't be reached now.
+    fn time_out(&self, search: u64) {
+        // Once a device is picked the search is over and this does nothing.
+        if !self.is_searching(search) || self.state.borrow().mode == Mode::Sending {
+            return;
+        }
+        let lease = self.stop_searching();
+        drop(lease);
+        self.clear_devices();
+        self.searching.set_visible(false);
+        self.refresh.set_sensitive(true);
+        self.empty.set_label(&format!(
+            "Stopped searching after {} minutes. Press \u{21BB} to search again.",
+            SEARCH_SECONDS / 60
+        ));
+        self.empty.set_visible(true);
     }
 
     fn send_to(self: &Rc<Self>, device: Device) {
@@ -293,6 +387,7 @@ impl Window {
         let args = owly::send_args(&device.id, &self.files, ble);
         {
             let mut st = self.state.borrow_mut();
+            st.searching = false;
             st.target = Some(device.clone());
             st.finished = false;
             st.cancelled = false;
@@ -389,13 +484,10 @@ impl Window {
             snapshot
         };
         match mode {
+            Mode::Scanning if code == Some(0) => self.round_ended(),
             Mode::Scanning => {
-                self.searching.set_visible(false);
-                self.refresh.set_sensitive(true);
-                let has_devices = !self.state.borrow().devices.is_empty();
-                if !has_devices {
-                    self.empty.set_visible(true);
-                }
+                let status = code.map_or("was killed".to_owned(), |c| format!("status {c}"));
+                self.search_failed(&format!("owly stopped unexpectedly ({status})."));
             }
             Mode::Sending if !finished => {
                 if cancelled {
@@ -414,29 +506,31 @@ impl Window {
     }
 
     fn add_device(self: &Rc<Self>, device: Device) {
-        if self
-            .state
-            .borrow()
-            .devices
-            .iter()
-            .any(|known| known.id == device.id)
-        {
+        let name = device.name.clone();
+        let seen = self.state.borrow_mut().devices.saw(device);
+        if let Seen::Known(row) = seen {
+            let row = i32::try_from(row)
+                .ok()
+                .and_then(|row| self.list.row_at_index(row))
+                .and_downcast::<adw::ActionRow>();
+            if let Some(row) = row {
+                row.set_title(&name);
+            }
             return;
         }
-        let icon = if device.name.contains("iPhone") || device.name.contains("iPad") {
+        let icon = if name.contains("iPhone") || name.contains("iPad") {
             "phone-symbolic"
         } else {
             "computer-symbolic"
         };
         let row = adw::ActionRow::builder()
-            .title(&device.name)
+            .title(&name)
             .subtitle("Send here")
             .activatable(true)
             .build();
         row.add_prefix(&gtk4::Image::from_icon_name(icon));
         row.add_suffix(&gtk4::Image::from_icon_name("go-next-symbolic"));
         self.list.append(&row);
-        self.state.borrow_mut().devices.push(device);
         self.empty.set_visible(false);
     }
 
@@ -481,6 +575,7 @@ impl Window {
         let (lease, child) = {
             let mut st = self.state.borrow_mut();
             st.closed = true;
+            st.searching = false;
             st.mode = Mode::Idle;
             (st.lease.take(), st.child.take())
         };

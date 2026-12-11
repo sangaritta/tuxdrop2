@@ -16,8 +16,11 @@ use gtk4::glib;
 
 use crate::owly::{self, Event, Message};
 
-/// Dead-man limit for a send. A send that outlives it gets the radio back.
-pub const SEND_SECONDS: u32 = 300;
+/// How long a send window searches for devices before giving the radio back.
+pub const SEARCH_SECONDS: u32 = 300;
+/// Dead-man limit for a send window: a full search, then as long again for the
+/// transfer. A send that outlives it gets the radio back.
+pub const SEND_SECONDS: u32 = SEARCH_SECONDS + 300;
 /// How long the receive switch stays on.
 pub const RECEIVE_WINDOW_SECONDS: u32 = 600;
 /// The radio outlives the receive window by this much, so the app's own
