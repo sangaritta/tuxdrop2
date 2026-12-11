@@ -1,0 +1,65 @@
+//! User preferences, kept in `~/.config/tuxdrop/settings.ini`.
+
+use std::io;
+use std::path::PathBuf;
+
+use gtk4::glib::{self, KeyFile, KeyFileFlags};
+
+const GROUP: &str = "general";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// Send a Bluetooth advertisement that wakes nearby Apple receivers.
+    pub ble: bool,
+    /// Where received files are saved.
+    pub download_dir: PathBuf,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            ble: true,
+            download_dir: default_download_dir(),
+        }
+    }
+}
+
+fn default_download_dir() -> PathBuf {
+    glib::user_special_dir(glib::UserDirectory::Downloads)
+        .unwrap_or_else(|| glib::home_dir().join("Downloads"))
+}
+
+fn path() -> PathBuf {
+    glib::user_config_dir().join("tuxdrop").join("settings.ini")
+}
+
+impl Settings {
+    /// Reads the saved settings, falling back to the defaults for anything
+    /// missing or unreadable.
+    pub fn load() -> Self {
+        let defaults = Self::default();
+        let file = KeyFile::new();
+        if file.load_from_file(path(), KeyFileFlags::NONE).is_err() {
+            return defaults;
+        }
+        Self {
+            ble: file.boolean(GROUP, "ble").unwrap_or(defaults.ble),
+            download_dir: file
+                .string(GROUP, "download-dir")
+                .map(PathBuf::from)
+                .unwrap_or(defaults.download_dir),
+        }
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let file = KeyFile::new();
+        file.set_boolean(GROUP, "ble", self.ble);
+        file.set_string(GROUP, "download-dir", &self.download_dir.to_string_lossy());
+        let path = path();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        file.save_to_file(&path)
+            .map_err(|err| io::Error::other(err.to_string()))
+    }
+}

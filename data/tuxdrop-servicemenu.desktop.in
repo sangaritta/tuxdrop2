@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+Name=TuxDrop
+MimeType=all/all;
+Actions=sendWithTuxdrop;
+X-KDE-Priority=TopLevel
+
+[Desktop Action sendWithTuxdrop]
+Name=Send with TuxDrop
+Icon=document-send
+Exec=env OWLY_BIN=@OWLY_BIN@ tuxdrop %F

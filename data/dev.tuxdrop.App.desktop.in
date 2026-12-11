@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=TuxDrop
+GenericName=File Sharing
+Comment=Send files to and receive files from nearby Apple devices
+Exec=tuxdrop %F
+Icon=dev.tuxdrop.App
+Terminal=false
+Categories=Network;FileTransfer;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/heic;image/heif;video/mp4;video/quicktime;audio/mpeg;audio/mp4;application/pdf;text/plain;
+StartupNotify=true
+X-GNOME-UsesNotifications=true

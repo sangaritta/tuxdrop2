@@ -1,0 +1,68 @@
+# TuxDrop
+
+TuxDrop is a native GTK4 / libadwaita front end for
+[owly](https://github.com/t4t5/owly), an AirDrop-compatible command-line tool
+for Linux. It is a word game on "Linux" and "AirDrop".
+
+- **Send:** right-click a file in Dolphin or Nautilus, pick a nearby device, and
+  watch the progress. You can also drop files on the window or use the tray menu.
+- **Receive:** turn on "Receive from nearby devices". Each incoming transfer
+  shows a desktop notification with Accept and Decline buttons.
+- **Tray:** a tray icon on the panel (KDE Plasma shows it natively). Left-click
+  opens the window. The app keeps running in the tray with no window open.
+
+## Wi-Fi trade-off
+
+Owly drives the Wi-Fi radio into AWDL mode to talk AirDrop. On some cards this
+disconnects normal Wi-Fi while the radio is up. The Intel AX210 is one of them:
+`owly doctor` reports exclusive mode for it. TuxDrop therefore holds the radio
+only while it is sending or while the receive window is open. When it is idle,
+Wi-Fi is available again. A send or receive window takes Wi-Fi down for as long
+as it runs.
+
+Bluetooth is only touched for the short advert that wakes Apple receivers. The
+"Wake nearby iPhones over Bluetooth" setting turns that off.
+
+## Requirements
+
+- owly built with `owly send --json`. That flag is not in upstream owly yet; the
+  patch is on the `owly-send-json` branch of
+  [sangaritta/owly](https://github.com/sangaritta/owly/tree/owly-send-json).
+  Build it, then point TuxDrop at the binary with `OWLY_BIN` (or pass its path
+  to the install script). The system `/usr/bin/owly` may not have the flag.
+- owlyd running, with its polkit rule, as owly's own README describes.
+- GTK 4.14+, libadwaita 1.6+, and a D-Bus session bus.
+- For the tray icon on GNOME, install the AppIndicator / KStatusNotifierItem
+  extension. Without a tray host, TuxDrop runs as a plain window app.
+
+## Install
+
+```sh
+sh data/install-desk.sh /path/to/patched/owly
+```
+
+This builds TuxDrop and installs it to `~/.local/bin/tuxdrop`. It also writes:
+
+- `~/.local/share/applications/dev.tuxdrop.App.desktop`
+- `~/.local/share/kio/servicemenus/tuxdrop.desktop` (Dolphin)
+- `~/.local/share/nautilus/scripts/Send with TuxDrop` (Nautilus)
+- the app icon under `~/.local/share/icons/hicolor/scalable/apps/`
+
+Nothing needs root. Make sure `~/.local/bin` is on your `PATH`.
+
+## Build
+
+```sh
+cargo build --release
+cargo test
+```
+
+## Credits
+
+TuxDrop does not implement AirDrop. All of the protocol work is owly's, by
+[t4t5](https://github.com/t4t5), under the MIT license. TuxDrop only drives the
+`owly` command.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
